@@ -479,3 +479,50 @@ def test_loading_card_shows_server_side_elapsed():
     # サーバ側の値を出すときは、CSSだけで進む偽の経過秒は出さない
     assert 'class="vb-timer"' not in html
     assert 'class="vb-timer"' in components.loading_card_html(5, "生成中")
+
+
+# --------------------------------------------------------------------------- #
+# ⑤-e ページ要約が通常の分析でも作られること
+#
+#   2026-11-29 まで slide_summary.build_all は管理モードからしか呼ばれて
+#   おらず、普通に分析した人のレポートは、スライド2・3詳細・4・5詳細・8の
+#   文章が空のまま出ていた。しかもエラーは出ない（空欄が出るだけ）。
+#   さらに build_bundle は生成前に slide_summaries を読むので、生成後に
+#   **入れ直さないと全部捨てられる**。両方の番人。
+# --------------------------------------------------------------------------- #
+def _worker_src():
+    import ast
+
+    tree = ast.parse(SRC.read_text(encoding="utf-8"))
+    return next(n for n in ast.walk(tree)
+                if isinstance(n, ast.FunctionDef) and n.name == "_analysis_worker")
+
+
+def test_worker_generates_the_page_summaries():
+    import ast
+
+    fn = _worker_src()
+    assert any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+               and n.func.attr == "build_all" for n in ast.walk(fn)), (
+        "ワーカーが slide_summary.build_all を呼んでいない。呼ばないと "
+        "スライド2・3詳細・4・5詳細・8は文章が空のまま出る（エラーは出ない）。"
+    )
+
+
+def test_worker_puts_the_generated_summaries_back_into_the_bundle():
+    import ast
+
+    fn = _worker_src()
+    hit = False
+    for n in ast.walk(fn):
+        if not isinstance(n, ast.Assign):
+            continue
+        for t in n.targets:
+            if (isinstance(t, ast.Subscript)
+                    and isinstance(t.slice, ast.Constant)
+                    and t.slice.value == "slide_summaries"):
+                hit = True
+    assert hit, (
+        "生成したページ要約を bundle に入れ直していない。build_bundle は "
+        "生成前に読んでいるので、入れ直さないと生成結果が丸ごと捨てられる。"
+    )

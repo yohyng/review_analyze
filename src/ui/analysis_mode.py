@@ -1423,6 +1423,31 @@ def _analysis_worker(prog: dict) -> None:
             discussion_result=_disc if akey else None,
         )
 
+        # ⑤-e  各ページの「このページが示していること」を生成する。
+        #      **build_bundle の後でないと作れない。** 鍵が「そのページが
+        #      示している数字のハッシュ」なので、数字が確定していない状態で
+        #      生成すると、画面に出る数字と文章がずれる。
+        #      保存済みは飛ばすので、同じ数字なら2回目は課金されない。
+        #      ここを通さないと、スライド2・3詳細・4・5詳細・8は文章が空の
+        #      まま出る（2026-11-29 まで管理モードからしか作れなかった）。
+        if akey:
+            from src import slide_summary as _ss   # noqa: PLC0415
+
+            _names = list(_ss.DECK_SLIDES)
+
+            def _ss_prog(i, total, slide):
+                prog["detail"] = (f"ページ要約を生成中（{i}/{total}）"
+                                  f"：{_ss.SLIDE_TITLES.get(slide, slide)}")
+
+            try:
+                _ss.build_all(tconn, tgt, _bundle, akey,
+                              slides=_names, progress_cb=_ss_prog)
+            except Exception:
+                pass      # 文章が無くてもレポート自体は出す
+            # **生成した文章を bundle に戻す。** build_bundle は生成前の
+            # 状態で読んでいるので、ここで入れ直さないと全部捨てられる。
+            _bundle["slide_summaries"] = preview._slide_summaries(tconn, tgt)
+
         # ── 18枚固定版（原典 ppt-spec-v5）も併せて出す ──────────────── #
         #    追加の LLM 呼び出しは無い。ここまでで計算済みのものを詰め直すだけ。
         #    既存の可変長レポートは残し、選べるようにする。

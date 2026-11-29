@@ -34,6 +34,7 @@ SLIDE_TITLES = {
     "slide5_space_detail": "空間・体験分析 詳細",
     "slide6_voices": "特徴的な口コミ",
     "slide7_discussion": "ディスカッションポイント",
+    "slide8_vision": "戦略提案 ― 施設の未来像 A・B・C",
     "slide8_nmsi": "体験満足度 NMSI（7フェーズ）",
     "slide9_data_quality": "このデータについて（分母と信頼区間）",
 }
@@ -49,12 +50,14 @@ class Summary:
     overall: str = ""                            # 全体評価（1段落）
     peers: list = field(default_factory=list)    # 競合ごとの差分（7P）
     matrix: dict = field(default_factory=dict)   # コンテンツ／空間設計（10P）
+    plans: list = field(default_factory=list)    # 未来像 A・B・C（8枚目）
+    foundation: list = field(default_factory=list)  # 共通して必要な基盤整備
     from_cache: bool = False
 
     def __bool__(self) -> bool:
         return bool(self.headline or self.body or self.bullets
                     or self.categories or self.overall or self.peers
-                    or self.matrix)
+                    or self.matrix or self.plans)
 
 
 # --------------------------------------------------------------------------- #
@@ -154,6 +157,30 @@ def facts_for(slide: str, b: dict) -> dict:
         return {**common, "代表口コミ数": len(b.get("voices") or [])}
     if slide == "slide7_discussion":
         return {**common, "課題": [str(i)[:60] for i in (b.get("issues") or [])][:5]}
+    if slide == "slide8_vision":
+        # 3案はこのレポート全体を踏まえた企画仮説なので、1ページ分では足りない。
+        # **強み・弱み・カテゴリ・競合・拾った課題をまとめて渡す。**
+        from . import categories as _cat  # noqa: PLC0415
+
+        issues = []
+        for i in (b.get("issues") or [])[:3]:
+            g = (i.get if isinstance(i, dict)
+                 else lambda k, d=None: getattr(i, k, d))
+            issues.append({"観点": g("topic"), "比較基準との差": g("gap5"),
+                           "根拠": g("evidence") or "", "仮説": g("hypothesis") or ""})
+        return {**common,
+                "順位": b.get("rank"), "母数": b.get("total_fac"),
+                "競合": b.get("peer_names"),
+                "強み弱み": topics(5),
+                "カテゴリ": _cat.facts_for_prompt(b.get("category_scores") or []),
+                "拾った課題": issues,
+                # **渡せる口コミはこれだけ。** 4象限の代表1件ずつで、
+                # 施設の全体像ではない。プロンプト側で範囲を縛っている。
+                "代表口コミ": [
+                    {"区分": getattr(v, "quadrant", ""),
+                     "本文": (getattr(v, "raw", "") or getattr(v, "quote", ""))[:160]}
+                    for v in (b.get("voices") or [])
+                    if (getattr(v, "raw", "") or getattr(v, "quote", ""))]}
     if slide == "slide8_nmsi":
         n = b.get("nmsi") or {}
         return {**common, "NMSI": n.get("nmsi"), "解釈": n.get("interpretation"),
@@ -432,12 +459,78 @@ SPACE_MATRIX_PROMPT = """あなたは施設の空間と体験を分析するデ�
   "空間設計": {{"強み": "...", "評価の特徴": "...", "改善の着眼点": "..."}}}}}}"""
 
 
+# 8枚目「戦略提案 ― 施設の未来像 A・B・C」。2026-11-15 デッキ 13P の指示:
+#   「変化の方向性を A,B,C 案として提示し、未来の新たな施設の在り方の
+#     可能性を示す」
+#
+# **ここは企画仮説であって、データから自動で決まるものではない。** 空の枠を
+# 出すと「まだ考えていない」のか「考えた結果が無い」のか分からなくなるので、
+# 生成に失敗したら slides.slide8_vision は1枚も出さない（返り値が空文字）。
+#
+# 口コミは4象限の代表1件ずつしか渡していない。施設の全体像ではないので、
+# 渡した範囲を超えた場面を書かせない。
+VISION_PROMPT = """あなたは施設の中期的な方向性を検討する企画担当者です。
+対象施設の評価指標・カテゴリ別の傾向・拾った課題・代表口コミを読み、
+施設の未来像を3案（A・B・C）として提示してください。
+
+ページ: {title}
+
+分析結果:
+{facts}
+
+### 3案の作り方
+- 3案は**互いに違う方向**を向いていること。同じ打ち手を言い換えただけの案を
+  並べない。評価されている価値をどう伸ばすか、届いていない価値をどう届けるか、
+  関係が続かない点をどう変えるか、のように軸を変える。
+- 各案は、**既に評価されている指標を出発点にする。** 何も支えのない構想を
+  書かない。
+- 「拾った課題」のうち少なくとも1つは、どこかの案で扱う。
+
+### 各案の4項目
+1. **方向性（name）** 施設の性格を言い表す短い名前。全角14〜22字程度。
+   改行したい位置に \n を1つ入れてよい。
+2. **口コミから見えた可能性（seen）** その案の根拠になっている評価の傾向を
+   書く。日本語60〜90字。
+3. **施設をどう変えるか（change）** 「『いまの姿』から『こうなる』へ。」で
+   始め、続けて具体的に何を変えるかを書く。日本語90〜130字。
+4. **運営側が議論すること（question）** 答えではなく、意思決定が必要な問いを
+   1つ書く。「〜か。」で終える。日本語40〜70字。
+
+### 共通して必要な基盤整備（foundation）
+3案のどれを選んでも必要になる土台を2〜3件。title は8〜14字、
+detail は中身を並べた12〜20字（例「動線・サイン・当日案内」）。
+
+### 全体まとめ（overall）
+確立している価値と、整えるべき点、3案につなぐ流れを日本語100〜130字、
+2文で書く。
+
+### 記述ルール
+- **点数・順位・平均との差は案の選定に使い、本文には書かない。**
+- 指標を本文で挙げるときは正式名称を「」で囲む。
+- スコアが言及量を示す場合は「話題に上がりやすい」「言及が少ない」と書く。
+  **言及が少ないことを低評価と断定しない。**
+- **因果関係を断定しない。** 「〜のため」ではなく、同時に見られる傾向として
+  書く。
+- **渡した代表口コミに無い展示名・場所・場面・数字を補わない。** 代表口コミは
+  4象限の1件ずつで施設の全体像ではないため、そこに出た内容を施設全体の
+  傾向として広げない。
+- 社名・自治体名・他施設名を新たに持ち出さない。
+
+### 出力形式
+次のJSONだけを返す。案はちょうど3件。
+{{"overall": "...",
+  "plans": [{{"name": "...", "seen": "...", "change": "...",
+             "question": "..."}}],
+  "foundation": [{{"title": "...", "detail": "..."}}]}}"""
+
+
 PROMPTS = {
     "slide3_competitor_compare": SLIDE3_PROMPT,
     "slide2_market_position": SLIDE2_PROMPT,
     "slide3_competitor_detail": PEER_DIFF_PROMPT,
     "slide4_timeline": TIMELINE_PROMPT,
     "slide5_space_detail": SPACE_MATRIX_PROMPT,
+    "slide8_vision": VISION_PROMPT,
 }
 
 # 返ってくる形。ページごとに違うので、判定を1か所にまとめる。
@@ -450,7 +543,22 @@ SHAPES = {
     "slide3_competitor_detail": "peers",
     "slide4_timeline": "bullets",
     "slide5_space_detail": "matrix",
+    "slide8_vision": "plans",
 }
+
+# 既定の12枚構成で、**実際に生成文を表示するページ**。
+#   build_all の既定をこれにする。SLIDE_TITLES 全部を回すと、画面に出ない
+#   ページぶんまで課金される（slide2_market_detail / slide5_space_experience /
+#   slide6_voices / slide8_nmsi / slide9_data_quality は生成文を読んでいない）。
+#   並びは資料の順。**ここに足すときは、描画側に読む処理があるか確かめること。**
+DECK_SLIDES = (
+    "slide2_market_position",
+    "slide3_competitor_compare",
+    "slide3_competitor_detail",
+    "slide4_timeline",
+    "slide5_space_detail",
+    "slide8_vision",
+)
 
 # 後方互換。**この2つは SHAPES から導く**（別々に持つと必ずずれる）。
 CATEGORY_SLIDES = tuple(k for k, v in SHAPES.items() if v == "categories")
@@ -489,6 +597,16 @@ def is_matrix_slide(slide: str) -> bool:
     return shape_of(slide) == "matrix"
 
 
+# 8枚目の1案ぶんの項目。資料の列順。**勝手に増やさない。**
+PLAN_FIELDS = ("name", "seen", "change", "question")
+N_PLANS = 3
+
+
+def is_plans_slide(slide: str) -> bool:
+    """未来像 A・B・C（8枚目）で返るページか。"""
+    return shape_of(slide) == "plans"
+
+
 def generate(slide: str, b: dict, api_key: str, *,
              model: Optional[str] = None) -> tuple[Summary, str]:
     """1枚ぶん生成する。戻りは (Summary, エラー文字列)。
@@ -505,7 +623,7 @@ def generate(slide: str, b: dict, api_key: str, *,
         facts=json.dumps(facts, ensure_ascii=False, indent=2, default=str),
     )
     # 7P は競合1施設につき3項目。施設数ぶん必要なので上限を分けている。
-    cap = {"default": 300, "peers": 2600}.get(shape, 900)
+    cap = {"default": 300, "peers": 2600, "plans": 2000}.get(shape, 900)
     data, err = llm.call_json(prompt, api_key, max_tokens=cap, temperature=0.2)
     if err or not isinstance(data, dict):
         return Summary(slide=slide), (err or "想定外の応答")
@@ -538,6 +656,25 @@ def generate(slide: str, b: dict, api_key: str, *,
         if not clean:
             return Summary(slide=slide), "コンテンツ／空間設計の要約が空でした"
         return Summary(slide=slide, matrix=clean), ""
+    if shape == "plans":
+        plans = []
+        for got in (data.get("plans") or []):
+            if not isinstance(got, dict):
+                continue
+            row = {k: str(got.get(k) or "").strip() for k in PLAN_FIELDS}
+            # name が無い案は描画側で捨てられる。ここで落として数を合わせる。
+            if row["name"]:
+                plans.append(row)
+        if not plans:
+            return Summary(slide=slide), "3案が空でした"
+        # **案を増やさない。** 資料は A・B・C の3列ぶんしか場所が無い。
+        plans = plans[:N_PLANS]
+        base = [{"title": str(x.get("title") or "").strip(),
+                 "detail": str(x.get("detail") or "").strip()}
+                for x in (data.get("foundation") or [])
+                if isinstance(x, dict) and str(x.get("title") or "").strip()]
+        return Summary(slide=slide, plans=plans, foundation=base[:3],
+                       overall=str(data.get("overall") or "").strip()), ""
     if shape == "peers":
         want = list(b.get("peer_names") or [])
         rows = []
@@ -592,7 +729,7 @@ def get(conn, facility: str, slide: str, b: dict) -> Optional[Summary]:
         return None
     row = conn.execute(
         "SELECT headline, body, bullets_json, categories_json, overall_text, "
-        "peers_json, matrix_json "
+        "peers_json, matrix_json, plans_json, foundation_json "
         "FROM slide_summary "
         "WHERE facility_id = ? AND slide = ? AND fact_hash = ? AND model = ?",
         (fid, slide, fact_hash(facts_for(slide, b)), model_name()),
@@ -616,12 +753,22 @@ def get(conn, facility: str, slide: str, b: dict) -> Optional[Summary]:
         matrix = json.loads(g("matrix_json", 6) or "{}")
     except Exception:
         matrix = {}
+    try:
+        plans = json.loads(g("plans_json", 7) or "[]")
+    except Exception:
+        plans = []
+    try:
+        base = json.loads(g("foundation_json", 8) or "[]")
+    except Exception:
+        base = []
     return Summary(slide=slide, headline=g("headline", 0), body=g("body", 1),
                    bullets=bullets if isinstance(bullets, list) else [],
                    categories=cats if isinstance(cats, dict) else {},
                    overall=g("overall_text", 4) or "",
                    peers=peers if isinstance(peers, list) else [],
                    matrix=matrix if isinstance(matrix, dict) else {},
+                   plans=plans if isinstance(plans, list) else [],
+                   foundation=base if isinstance(base, list) else [],
                    from_cache=True)
 
 
@@ -632,13 +779,16 @@ def save(conn, facility: str, slide: str, b: dict, s: Summary) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO slide_summary"
         "(facility_id, slide, fact_hash, model, headline, body, bullets_json,"
-        " categories_json, overall_text, peers_json, matrix_json)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        " categories_json, overall_text, peers_json, matrix_json,"
+        " plans_json, foundation_json)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (fid, slide, fact_hash(facts_for(slide, b)), model_name(),
          s.headline, s.body, json.dumps(s.bullets, ensure_ascii=False),
          json.dumps(s.categories, ensure_ascii=False), s.overall,
          json.dumps(s.peers, ensure_ascii=False),
-         json.dumps(s.matrix, ensure_ascii=False)),
+         json.dumps(s.matrix, ensure_ascii=False),
+         json.dumps(s.plans, ensure_ascii=False),
+         json.dumps(s.foundation, ensure_ascii=False)),
     )
     conn.commit()
 
@@ -650,7 +800,7 @@ def build_all(conn, facility: str, b: dict, api_key: str, *,
 
     戻り: {"created": n, "cached": n, "failed": [(slide, 理由)]}
     """
-    names = slides if slides is not None else list(SLIDE_TITLES)
+    names = slides if slides is not None else list(DECK_SLIDES)
     created = cached = 0
     failed: list = []
     for i, slide in enumerate(names, 1):

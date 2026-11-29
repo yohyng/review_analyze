@@ -445,6 +445,8 @@ CREATE TABLE IF NOT EXISTS slide_summary (
     overall_text TEXT   NOT NULL DEFAULT '',
     peers_json  TEXT    NOT NULL DEFAULT '[]',
     matrix_json TEXT    NOT NULL DEFAULT '{}',
+    plans_json  TEXT    NOT NULL DEFAULT '[]',
+    foundation_json TEXT NOT NULL DEFAULT '[]',
     created_at  TEXT    DEFAULT (datetime('now')),
     PRIMARY KEY (facility_id, slide, fact_hash, model)
 );
@@ -489,7 +491,7 @@ def get_conn(db_path: Optional[Path | str] = None):
 
 
 # Bump when adding an ALTER-based migration in _migrate() below.
-_SCHEMA_VERSION = 9
+_SCHEMA_VERSION = 10
 
 
 def _migrate(conn) -> None:
@@ -569,6 +571,18 @@ def _migrate(conn) -> None:
                          "topics_version TEXT NOT NULL DEFAULT ''")
         except Exception:
             pass  # 既にカラムがある
+
+    if ver < 10:
+        # 8枚目「施設の未来像 A・B・C」を生成で作れるようにした（2026-11-29）。
+        # 3案と基盤整備は他のページと形が違うので専用の列を持つ。
+        for _sql in ("ALTER TABLE slide_summary ADD COLUMN plans_json "
+                     "TEXT NOT NULL DEFAULT '[]'",
+                     "ALTER TABLE slide_summary ADD COLUMN foundation_json "
+                     "TEXT NOT NULL DEFAULT '[]'"):
+            try:
+                conn.execute(_sql)
+            except Exception:
+                pass  # 既にカラムがある
 
     if ver < _SCHEMA_VERSION:
         try:

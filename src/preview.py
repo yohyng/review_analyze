@@ -65,16 +65,34 @@ def _category_scores(target: str, valid: dict) -> list:
         return []
 
 
+# slide_summary の列 → bundle のキー。JSON 列は空のときの既定値も持つ。
+#   **ここを削ると画面から文章が消える。** 以前 headline/body/bullets の
+#   3つしか読んでおらず、スライド2（全体評価・カテゴリ別）、3詳細（競合別
+#   差分）、5詳細（マトリクス）、8（未来像）の生成文がアプリ経路では
+#   一度も表示されていなかった（2026-11-29 に発覚）。
+#   slide_summary に列を足したら、必ずここにも足すこと。
+_SUMMARY_TEXT_COLS = (("headline", "headline"), ("body", "body"),
+                      ("overall_text", "overall"))
+_SUMMARY_JSON_COLS = (("bullets_json", "bullets", list),
+                      ("categories_json", "categories", dict),
+                      ("peers_json", "peers", list),
+                      ("matrix_json", "matrix", dict),
+                      ("plans_json", "plans", list),
+                      ("foundation_json", "foundation", list))
+
+
 def _slide_summaries(conn, target: str) -> dict:
-    """スライド名 → {headline, body, bullets}。無ければ空の辞書。**通信しない**。"""
+    """スライド名 → 生成済みの文章ひとそろい。無ければ空の辞書。**通信しない**。"""
     import json as _json
 
+    cols = ["slide"] + [c for c, _ in _SUMMARY_TEXT_COLS] \
+        + [c for c, _, _ in _SUMMARY_JSON_COLS]
     try:
         from . import slide_summary  # noqa: PLC0415
 
         rows = conn.execute(
-            "SELECT s.slide, s.headline, s.body, s.bullets_json FROM slide_summary s "
-            "JOIN facility f ON f.id = s.facility_id "
+            "SELECT " + ", ".join(f"s.{c}" for c in cols)
+            + " FROM slide_summary s JOIN facility f ON f.id = s.facility_id "
             "WHERE f.name = ? AND s.model = ?",
             (target, slide_summary.model_name()),
         ).fetchall()
@@ -83,14 +101,16 @@ def _slide_summaries(conn, target: str) -> dict:
     out = {}
     for r in rows:
         g = (lambda k, i: r[k] if not isinstance(r, tuple) else r[i])
-        try:
-            bl = _json.loads(g("bullets_json", 3) or "[]")
-        except Exception:
-            bl = []
-        out[g("slide", 0)] = {
-            "headline": g("headline", 1), "body": g("body", 2),
-            "bullets": bl if isinstance(bl, list) else [],
-        }
+        rec = {key: g(col, i + 1) or ""
+               for i, (col, key) in enumerate(_SUMMARY_TEXT_COLS)}
+        off = 1 + len(_SUMMARY_TEXT_COLS)
+        for i, (col, key, kind) in enumerate(_SUMMARY_JSON_COLS):
+            try:
+                val = _json.loads(g(col, off + i) or "null")
+            except Exception:
+                val = None
+            rec[key] = val if isinstance(val, kind) else kind()
+        out[g("slide", 0)] = rec
     return out
 
 

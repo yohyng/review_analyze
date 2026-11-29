@@ -58,6 +58,13 @@ def _fake_llm(monkeypatch, headline="順位は上位", body="46施設中3位。"
         if '"matrix"' in prompt:
             return {"matrix": {c: {r: f"{c}の{r}。" for r in ss.MATRIX_ROWS}
                                for c in ss.MATRIX_COLUMNS}}, ""
+        # 未来像 A・B・C（8枚目）。
+        if '"plans"' in prompt:
+            return {"overall": "全体まとめ。",
+                    "plans": [{"name": f"方向性{t}", "seen": "見えた可能性",
+                               "change": "どう変えるか", "question": "議論すること。"}
+                              for t in "ABC"],
+                    "foundation": [{"title": "基盤", "detail": "中身"}]}, ""
         # 競合1施設ごとの差分（7P）。
         if '"competitors"' in prompt:
             return {"competitors": [
@@ -178,18 +185,18 @@ def test_build_all_skips_what_is_already_there(tmp_path, monkeypatch):
     b = _bundle()
 
     first = ss.build_all(conn, "デモ美術館", b, "KEY")
-    assert first["created"] == len(ss.SLIDE_TITLES)
-    assert len(calls) == len(ss.SLIDE_TITLES)
+    assert first["created"] == len(ss.DECK_SLIDES)
+    assert len(calls) == len(ss.DECK_SLIDES)
 
     calls.clear()
     second = ss.build_all(conn, "デモ美術館", b, "KEY")
-    assert second["cached"] == len(ss.SLIDE_TITLES)
+    assert second["cached"] == len(ss.DECK_SLIDES)
     assert second["created"] == 0
     assert calls == [], "保存済みなのに再度呼んでいる"
 
     calls.clear()
     ss.build_all(conn, "デモ美術館", b, "KEY", force=True)
-    assert len(calls) == len(ss.SLIDE_TITLES)
+    assert len(calls) == len(ss.DECK_SLIDES)
 
 
 def test_build_all_reports_failures_without_stopping(tmp_path, monkeypatch):
@@ -509,3 +516,74 @@ def test_matrix_survives_save_and_load(tmp_path, monkeypatch):
     ss.save(conn, "デモ美術館", "slide5_space_detail", b, s)
     got = ss.get(conn, "デモ美術館", "slide5_space_detail", b)
     assert got is not None and got.matrix == s.matrix
+
+
+# ── 8枚目「施設の未来像 A・B・C」── #
+def test_vision_plans_roundtrip(tmp_path, monkeypatch):
+    """3案と基盤整備が保存され、同じ形で読み戻せること。"""
+    conn = _conn(tmp_path)
+    _fake_llm(monkeypatch)
+    b = _bundle()
+
+    s, err = ss.generate("slide8_vision", b, "KEY")
+    assert not err
+    assert [p["name"] for p in s.plans] == ["方向性A", "方向性B", "方向性C"]
+    assert s.foundation == [{"title": "基盤", "detail": "中身"}]
+    assert s.overall == "全体まとめ。"
+    ss.save(conn, "デモ美術館", "slide8_vision", b, s)
+
+    got = ss.get(conn, "デモ美術館", "slide8_vision", b)
+    assert got and got.from_cache
+    assert got.plans == s.plans and got.foundation == s.foundation
+    assert got.overall == s.overall
+
+
+def test_vision_never_returns_more_than_three_plans(monkeypatch):
+    """資料は A・B・C の3列しかない。案を増やさせない。"""
+    from src import llm
+
+    monkeypatch.setattr(llm, "call_json", lambda *a, **k: (
+        {"plans": [{"name": f"案{i}", "seen": "", "change": "", "question": ""}
+                   for i in range(6)]}, ""))
+    s, err = ss.generate("slide8_vision", _bundle(), "KEY")
+    assert not err and len(s.plans) == ss.N_PLANS
+
+
+def test_vision_without_plans_is_an_error(monkeypatch):
+    """空の枠を出さないため、3案が無ければ失敗として扱う。"""
+    from src import llm
+
+    monkeypatch.setattr(llm, "call_json", lambda *a, **k: (
+        {"overall": "まとめだけ", "plans": [{"seen": "名前が無い"}]}, ""))
+    s, err = ss.generate("slide8_vision", _bundle(), "KEY")
+    assert err and not s.plans
+
+
+def test_vision_facts_do_not_leak_whole_reviews():
+    """代表口コミは4象限ぶんだけ。長文をそのまま投げない。"""
+    class V:
+        quadrant, raw, quote = "満足", "あ" * 500, ""
+
+    facts = ss.facts_for("slide8_vision", _bundle(voices=[V()]))
+    assert len(facts["代表口コミ"]) == 1
+    assert len(facts["代表口コミ"][0]["本文"]) == 160
+
+
+def test_deck_slides_all_have_a_shape_and_a_prompt():
+    """既定で生成するページは、形と専用プロンプトが揃っていること。
+
+    片方だけ登録すると、生成はできるのに描画側が読まない（または逆）という
+    事故になる。実際に slide2_market_detail と slide2_market_position の
+    取り違えでそれが起きている。
+    """
+    for slide in ss.DECK_SLIDES:
+        assert slide in ss.SHAPES, slide
+        assert slide in ss.PROMPTS, slide
+        assert slide in ss.SLIDE_TITLES, slide
+
+
+def test_deck_slides_do_not_pay_for_pages_nobody_shows():
+    """生成文を読んでいないページを既定に入れない。"""
+    assert "slide6_voices" not in ss.DECK_SLIDES
+    assert "slide9_data_quality" not in ss.DECK_SLIDES
+    assert "slide2_market_detail" not in ss.DECK_SLIDES
