@@ -502,9 +502,15 @@ def test_matrix_unknown_rows_and_columns_are_dropped(monkeypatch):
 
 def test_matrix_prompt_keeps_the_department_rules():
     flat = "".join(ss.prompt_for("slide5_space_detail").split())
+    # 「具体的な展示名・場所・場面を補わない」は 2026-11-29 に
+    # 「『口コミから測れること』に無い展示名・場所・場面を補わない」へ
+    # 書き換えた。review_evidence が原文の抜粋を渡すようになったので、
+    # 補ってはいけないのは「渡していないもの」に変わった。禁止の範囲は
+    # 狭まっているが、**渡した範囲を超えないという縛りは残す。**
     for rule in ("点数や順位は論点の選定に使い",
                  "言及が少ないことを低評価と判断しない",
-                 "具体的な展示名・場所・場面を補わない"):
+                 "に無い展示名・場所・場面を補わない",
+                 "抜粋1件の内容を施設全体の傾向として広げない"):
         assert rule in flat, rule
 
 
@@ -560,13 +566,22 @@ def test_vision_without_plans_is_an_error(monkeypatch):
 
 
 def test_vision_facts_do_not_leak_whole_reviews():
-    """代表口コミは4象限ぶんだけ。長文をそのまま投げない。"""
-    class V:
-        quadrant, raw, quote = "満足", "あ" * 500, ""
+    """抜粋は切った原文だけ。長文をそのまま投げない。"""
+    from src import review_evidence as rev
 
-    facts = ss.facts_for("slide8_vision", _bundle(voices=[V()]))
-    assert len(facts["代表口コミ"]) == 1
-    assert len(facts["代表口コミ"][0]["本文"]) == 160
+    ev = rev.Evidence(total=10, rating_mean=4.2, terms=[
+        rev.TermFact(term="プラネタリウム", hits=5, total=10, rating_mean=4.0,
+                     excerpts=[rev.clip("あ" * 500)])])
+    facts = ss.facts_for("slide8_vision", _bundle(review_evidence=ev))
+    rows = facts["口コミから測れること"]["話題"]
+    assert len(rows) == 1
+    assert len(rows[0]["抜粋"][0]) <= rev.EXCERPT_CHARS + 1   # 「…」のぶん
+
+
+def test_vision_facts_omit_the_evidence_when_there_is_none():
+    """空の配列を渡すと「話題が無かった」と読まれる。キー自体を出さない。"""
+    facts = ss.facts_for("slide8_vision", _bundle())
+    assert facts["口コミから測れること"] == {}
 
 
 def test_deck_slides_all_have_a_shape_and_a_prompt():

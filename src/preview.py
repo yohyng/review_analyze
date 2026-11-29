@@ -128,6 +128,16 @@ def _topic_shifts(conn, facility_id, change_points) -> dict:
     return {ym: ms.as_facts() for ym, ms in got.items()}
 
 
+def _review_evidence(conn, target: str):
+    """review_evidence.Evidence。失敗しても分析全体は落とさない。"""
+    try:
+        from . import review_evidence  # noqa: PLC0415
+
+        return review_evidence.build(conn, target)
+    except Exception:
+        return None
+
+
 def _nmsi_cached(conn, target: str) -> dict | None:
     """保存済みの NMSI。無ければ None（計算はしない）。
 
@@ -508,6 +518,10 @@ def build_bundle(
         #   画面には出さない。これが無いと、要因に触れた途端に口コミに
         #   無い場面が書かれる（2026-11-29 までは手作業で集計していた）。
         "topic_shifts": _topic_shifts(conn, fid, change_points),
+        # 口コミから測れる事実（言及率・平均★・原文の抜粋）。**要約の材料
+        #   専用**で画面には出さない。指標スコアだけでは具体を書けないため
+        #   （2026-11-29。8枚目の未来像が指標名の言い換えになっていた）。
+        "review_evidence": _review_evidence(conn, target),
         "voices": voices_result,
         "issues": _issues,
         "actions": _actions,
