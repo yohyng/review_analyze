@@ -1,0 +1,87 @@
+# -*- coding: utf-8 -*-
+"""レポートを 画像PPTX / PDF / 画像 で書き出す。
+
+HTML を正とし、1ページ＝1画像にする。フォント置換も折り返しのズレも起きない。
+"""
+import sys, subprocess
+sys.path.insert(0, "/home/user/review_analyze")
+sys.path.insert(0, "/home/user/review_analyze/scripts/nagoya")
+from pathlib import Path
+from src import db, topic_score, preview, slides, scoring, discussion
+import nagoya_texts
+
+SCR = Path("/tmp/claude-0/-home-user-review-analyze/7c50c4d7-75ad-5183-b04f-e70d0b53634e/scratchpad")
+OUT = SCR / "out"; OUT.mkdir(exist_ok=True)
+PNG = OUT / "png"; PNG.mkdir(exist_ok=True)
+SCALE = 2                       # 3200px 幅。1枚 0.6MB 程度
+
+TARGET = "名古屋市科学館"
+PEERS = ["名古屋市美術館", "でんきの科学館", "トヨタ産業技術記念館",
+         "JR東海　リニア・鉄道館", "名古屋港水族館"]
+
+conn = db.get_conn(); db.init_db(conn)
+names = [r["name"] for r in conn.execute("SELECT name FROM facility").fetchall()]
+matrix = {n: topic_score.analyze_facility(conn, n) for n in names}
+for n in names:
+    fid = conn.execute("SELECT id FROM facility WHERE name=?", (n,)).fetchone()["id"]
+    scoring.compute_and_store(conn, fid)
+
+b = preview.build_bundle(conn, TARGET, matrix, None, None, peers_override=PEERS)
+b["slide_summaries"] = nagoya_texts.SUMMARIES
+_a = discussion.apply_llm_result(b.get("issues") or [], nagoya_texts.DISCUSSION)
+if _a:
+    b["actions"] = _a
+
+html_list = slides.deck(b, detail=True)
+print(f"スライド {len(html_list)} 枚")
+
+# 1枚ずつ独立した HTML にする（まとめて開くと重い＆切り出しがずれる）
+pages = []
+for i, h in enumerate(html_list, 1):
+    p = OUT / f"page_{i:02d}.html"
+    p.write_text(
+        '<!doctype html><meta charset="utf-8">'
+        '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;800&display=swap" rel="stylesheet">'
+        '<style>*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;'
+        'width:1600px;font-family:"Noto Sans JP",sans-serif}</style>'
+        + slides.TOOLTIP_CSS + h, encoding="utf-8")
+    pages.append(p)
+
+from playwright.sync_api import sync_playwright
+with sync_playwright() as pw:
+    br = pw.chromium.launch(
+        executable_path="/opt/pw-browsers/chromium-1243/chrome-linux64/chrome",
+        args=["--no-sandbox"])
+    pg = br.new_page(viewport={"width": 1600, "height": 900},
+                     device_scale_factor=SCALE)
+    for i, p in enumerate(pages, 1):
+        pg.goto(f"file://{p}")
+        pg.wait_for_timeout(2600)
+        pg.locator(".vb-cv").first.screenshot(path=str(PNG / f"{i:02d}.png"))
+        print(f"  {i:2d}/{len(pages)}")
+    br.close()
+
+# ── 画像PPTX ──────────────────────────────────────────────────── #
+from pptx import Presentation
+from pptx.util import Emu
+EMU_IN = 914400
+prs = Presentation()
+prs.slide_width = Emu(int(13.3333 * EMU_IN))
+prs.slide_height = Emu(int(7.5 * EMU_IN))
+for i in range(1, len(pages) + 1):
+    sl = prs.slides.add_slide(prs.slide_layouts[6])
+    sl.shapes.add_picture(str(PNG / f"{i:02d}.png"), 0, 0,
+                          width=prs.slide_width, height=prs.slide_height)
+pptx = OUT / "VoiceBAUM_名古屋市科学館.pptx"
+prs.save(pptx)
+
+# ── PDF（画像から。PPTX と完全に同じ絵になる）─────────────────── #
+from PIL import Image
+ims = [Image.open(PNG / f"{i:02d}.png").convert("RGB")
+       for i in range(1, len(pages) + 1)]
+pdf = OUT / "VoiceBAUM_名古屋市科学館.pdf"
+ims[0].save(pdf, save_all=True, append_images=ims[1:], resolution=150.0)
+
+import os
+print(f"\nPPTX {os.path.getsize(pptx)/1024/1024:.1f} MB  {pptx.name}")
+print(f"PDF  {os.path.getsize(pdf)/1024/1024:.1f} MB  {pdf.name}")
