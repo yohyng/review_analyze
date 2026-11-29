@@ -1866,3 +1866,50 @@ def test_cover_separates_the_output_date_from_the_data_period(tmp_path):
     html = slides.slide_cover(b)
     assert f"作成日：{date.today():%Y.%m.%d}" in html
     assert "口コミ収集期間" in html
+
+
+# ── 戦略提案（2026-11-29、デッキ 13P）──────────────────────────── #
+def _vision():
+    return {"slide8_vision": {
+        "overall": "全体まとめの本文。",
+        "plans": [
+            {"name": f"案{t}", "seen": f"{t}の可能性",
+             "change": f"{t}をどう変えるか", "question": f"{t}の論点"}
+            for t in ("A", "B", "C")],
+        "foundation": [{"title": "基盤1", "detail": "細目1"}],
+    }}
+
+
+def test_vision_is_absent_without_a_generated_plan(tmp_path):
+    """3案は企画仮説。データから自動で決まらないので、空の枠は出さない。"""
+    b = _bundle(tmp_path, n_peers=4)
+    b.pop("slide_summaries", None)
+    assert slides.slide8_vision(b) == ""
+    assert all("戦略提案" not in h for h in slides.deck(b))
+
+
+def test_vision_renders_every_column(tmp_path):
+    b = _bundle(tmp_path, n_peers=4)
+    b["slide_summaries"] = _vision()
+    html = slides.slide8_vision(b)
+    for t in ("方向性", "口コミから見えた可能性", "施設をどう変えるか",
+              "運営側が議論すること", "共通して必要な基盤整備", "全体まとめ"):
+        assert t in html, t
+    for t in ("A", "B", "C"):
+        assert f"案{t}" in html and f"{t}の論点" in html
+    assert "企画仮説" in html        # 効果は未検証である旨
+
+
+def test_vision_joins_the_deck_when_generated(tmp_path):
+    b = _bundle(tmp_path, n_peers=4)
+    before = len(slides.deck(b))
+    b["slide_summaries"] = _vision()
+    assert len(slides.deck(b)) == before + 1
+
+
+def test_vision_name_breaks_where_intended(tmp_path):
+    b = _bundle(tmp_path, n_peers=4)
+    v = _vision(); v["slide8_vision"]["plans"][0]["name"] = "上\n下"
+    b["slide_summaries"] = v
+    html = slides.slide8_vision(b)
+    assert "上<br>下" in html

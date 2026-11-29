@@ -914,6 +914,9 @@ def _lead_text(slide: str, b: dict) -> str:
         "slide9_data_quality":
             "全ページの判断の前提となる口コミデータの範囲、"
             "集計値および評価方法の違いを示します。",
+        "slide8_vision":
+            "前頁の施策仮説を束ね、施設の価値をどの方向に伸ばすかを"
+            "3つの未来像として提示します。",
         "slide10_summary":
             "ここまでの分析を一枚にまとめ、次の検討に引き継ぐ点を示します。",
     }.get(slide, "")
@@ -3698,6 +3701,113 @@ def slide9_data_quality(b: dict) -> str:
 # SLIDE 10「各ページの要点」— LLM が書いた1ページ1行のまとめ
 #   既存11枚のレイアウトは触らない。要約は生成済みのときだけ1枚増える。
 # ═══════════════════════════════════════════════════════════════════════════
+def slide8_vision(b: dict) -> str:
+    """SLIDE 8「戦略提案 ― 施設の未来像 A・B・C」。
+
+    2026-11-15 デッキ 13P の指示:
+      「変化の方向性を A,B,C 案として提示し、
+        未来の新たな施設の在り方の可能性を示す」
+
+    出力形は資料どおり4列（方向性｜口コミから見えた可能性｜
+    施設をどう変えるか｜運営側が議論すること）＋共通して必要な基盤整備。
+
+    **生成が無ければ1枚も出さない。** 3案は口コミと比較分析に基づく
+    企画仮説であって、データから自動で決まるものではない。空の枠を出すと
+    「まだ考えていない」のか「考えた結果が無い」のか分からなくなる。
+    """
+    v = ((b.get("slide_summaries") or {}).get("slide8_vision") or {})
+    plans = [x for x in (v.get("plans") or [])
+             if isinstance(x, dict) and x.get("name")]
+    if not plans:
+        return ""
+
+    meta = (f"分析期間：{b.get('period_label_scope') or b.get('period_label') or ''}"
+            if (b.get("period_label_scope") or b.get("period_label")) else "")
+
+    overall = escape(str(v.get("overall") or ""))
+    lead_html = (
+        f'<div style="flex:none;display:flex;gap:1cqw;align-items:flex-start;'
+        f'border:1px solid {T.CARD_LINE};border-radius:.6cqw;'
+        f'background:{T.TABLE_HEAD};padding:.7cqw 1.1cqw;">'
+        f'<span style="flex:none;font-size:1.0cqw;font-weight:800;'
+        f'color:{T.NAVY};">全体まとめ</span>'
+        f'<span style="flex:1;min-width:0;font-size:1.0cqw;line-height:1.6;'
+        f'color:{T.INK};">{overall}</span></div>'
+    ) if overall else ""
+
+    W = ("13cqw", "1.1", "1.1", "1")       # 方向性 / 可能性 / どう変えるか / 議論
+    head = (
+        f'<div style="display:flex;gap:.8cqw;flex:none;background:{T.ACCENT};'
+        'color:#fff;font-size:.92cqw;font-weight:700;padding:.35cqw .8cqw;'
+        'border-radius:.3cqw;">'
+        f'<span style="flex:none;width:{W[0]};">方向性</span>'
+        f'<span style="flex:{W[1]};min-width:0;">口コミから見えた可能性</span>'
+        f'<span style="flex:{W[2]};min-width:0;">施設をどう変えるか</span>'
+        f'<span style="flex:{W[3]};min-width:0;">運営側が議論すること</span></div>'
+    )
+
+    rows = ""
+    for i, pl in enumerate(plans):
+        tag = "ABC"[i] if i < 3 else str(i + 1)
+        rows += (
+            '<div style="flex:1;min-height:0;display:flex;gap:.8cqw;'
+            f'align-items:flex-start;padding:.5cqw .8cqw;background:'
+            f'{T.ACCENT_SOFT if i % 2 == 0 else "transparent"};">'
+            f'<span style="flex:none;width:{W[0]};display:flex;gap:.6cqw;'
+            'align-items:flex-start;">'
+            f'<span style="flex:none;width:2cqw;height:2cqw;border-radius:50%;'
+            f'background:{T.ACCENT};color:#fff;font-size:1.1cqw;font-weight:800;'
+            'display:flex;align-items:center;justify-content:center;">'
+            f'{tag}</span>'
+            f'<span style="flex:1;min-width:0;font-size:1.0cqw;font-weight:800;'
+            f'color:{T.NAVY};line-height:1.35;">'
+            # 名前は意図した位置で折る（\n を <br> にする）
+            + escape(str(pl.get("name") or "")).replace("\n", "<br>")
+            + '</span></span>'
+            + "".join(
+                f'<span style="flex:{w};min-width:0;font-size:.9cqw;'
+                f'line-height:1.45;color:{T.INK};">'
+                f'{escape(str(pl.get(k) or ""))}</span>'
+                for k, w in (("seen", W[1]), ("change", W[2]), ("question", W[3]))
+            )
+            + '</div>'
+        )
+
+    base = v.get("foundation") or []
+    base_html = ""
+    if base:
+        cards = "".join(
+            f'<div style="flex:1;min-width:0;border:1px solid {T.CARD_LINE};'
+            f'border-radius:.5cqw;padding:.5cqw .8cqw;background:#fff;">'
+            f'<div style="font-size:.95cqw;font-weight:800;color:{T.ACCENT};'
+            f'margin-bottom:.1cqw;">{escape(str(x.get("title") or ""))}</div>'
+            f'<div style="font-size:.86cqw;color:{T.INK_SUB};line-height:1.4;">'
+            f'{escape(str(x.get("detail") or ""))}</div></div>'
+            for x in base if isinstance(x, dict)
+        )
+        base_html = (
+            '<div style="flex:none;display:flex;flex-direction:column;gap:.35cqw;">'
+            f'<div style="font-size:.95cqw;font-weight:800;color:{T.NAVY};">'
+            '共通して必要な基盤整備</div>'
+            f'<div style="display:flex;gap:.8cqw;">{cards}</div></div>'
+        )
+
+    body = body_area(
+        lead("slide8_vision", b)
+        + lead_html
+        + f'<div style="flex:1;min-height:0;display:flex;flex-direction:column;'
+          f'border:1px solid {T.CARD_LINE};border-radius:.6cqw;overflow:hidden;">'
+        + head + rows + '</div>'
+        + base_html,
+        top=T.BODY_TOP_TIGHT, column=True, gap=.8,
+    )
+    return canvas(
+        slide_header("8", "戦略提案 ― 施設の未来像 A・B・C", meta), body,
+        footer("※3案は口コミと比較分析に基づく企画仮説。実現性・効果は要検証",
+               tagline="顧客の声を、戦略と成長へ。"),
+    )
+
+
 def slide10_summary(b: dict) -> str:
     """各ページが何を示しているかを1枚に集めたもの。無ければ出さない。"""
     from . import slide_summary as _ss  # noqa: PLC0415
@@ -3766,7 +3876,8 @@ _ALL_SLIDES = (
 # （report_slides() の「10枚 / 7枚」という契約を動かさないため）。
 OPTIONAL_SLIDES = ("slide8_nmsi", "slide9_data_quality")
 # 要点まとめは他の全ページを参照するので、必ず最後に置く。
-OPTIONAL_TAIL_SLIDES = ("slide10_summary",)
+# 戦略提案は生成があるときだけ出す（無ければ空文字が返り deck から落ちる）
+OPTIONAL_TAIL_SLIDES = ("slide8_vision", "slide10_summary")
 
 
 def report_slides(*, detail: bool = True) -> list:
