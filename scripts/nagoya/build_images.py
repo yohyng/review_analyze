@@ -27,10 +27,21 @@ for n in names:
     scoring.compute_and_store(conn, fid)
 
 b = preview.build_bundle(conn, TARGET, matrix, None, None, peers_override=PEERS)
-b["slide_summaries"] = nagoya_texts.SUMMARIES
+
+# ── 手書きの文章は「上書き」として重ねる ───────────────────────────── #
+#   以前はここで slide_summaries を丸ごと差し替えていた。そのため
+#   アプリ側の生成経路が壊れていても（実際、保存した文章の半分が画面まで
+#   届いていなかった）この資料では気づけなかった。
+#   **DBに生成済みの文章があればそれを土台にし、手書きはページ単位で
+#   上に重ねる。** 手書きを外せば生成結果がそのまま出る。
+b["slide_summaries"] = {**preview._slide_summaries(conn, TARGET),
+                        **nagoya_texts.SUMMARIES}
 _a = discussion.apply_llm_result(b.get("issues") or [], nagoya_texts.DISCUSSION)
 if _a:
     b["actions"] = _a
+
+_gen = set(preview._slide_summaries(conn, TARGET))
+print(f"文章: 生成済み {len(_gen)} 枚 / 手書き上書き {len(nagoya_texts.SUMMARIES)} 枚")
 
 html_list = slides.deck(b, detail=True)
 print(f"スライド {len(html_list)} 枚")
