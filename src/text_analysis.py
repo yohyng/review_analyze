@@ -42,6 +42,11 @@ _token_cache: dict[str, list[str]] = {}
 _token_cache_new: dict[str, list[str]] = {}   # 今回新たに解析したぶん（DB保存用）
 _TOKEN_CACHE_MAX = 200_000
 
+# 話題語の結果キャッシュ。tokenize() とは品詞の条件が違うので別に持つ。
+#   変化点3件ぶんで約900本文を解析する。キャッシュ無しだと毎回3秒かかり、
+#   画面を再描画するたびに払うことになる（2026-11-29 実測）。
+_topic_cache: dict[str, list[str]] = {}
+
 
 def _key(text: str) -> str:
     return hashlib.blake2b(text.encode("utf-8"), digest_size=8).hexdigest()
@@ -51,6 +56,7 @@ def clear_token_cache() -> None:
     """トークンキャッシュを空にする（テスト用・メモリを戻したいとき）。"""
     _token_cache.clear()
     _token_cache_new.clear()
+    _topic_cache.clear()
 
 
 def load_token_cache(conn) -> int:
@@ -98,6 +104,55 @@ _STOPWORDS = frozenset({
 })
 
 _KEEP_POS = frozenset({"名詞", "動詞", "形容詞", "形容動詞"})
+
+# 「話題」として数える語の品詞。tokenize() より狭い。
+#   tokenize() は TF-IDF 用なので動詞・形容詞も残すが、月ごとの話題の増減を
+#   見るときにそれが入ると「みる」「られる」「すぎる」が上位に並び、
+#   何の話題が増えたのか分からなくなる（2026-11-29）。
+_TOPIC_POS = frozenset({"名詞"})
+
+# 名詞でも話題ではない細分類。「たち」「ここ」「3」などを落とす。
+_TOPIC_POS_DETAIL_DROP = frozenset({
+    "非自立", "接尾", "代名詞", "数", "副詞可能", "接続詞的", "動詞非自立的",
+})
+
+
+def topic_terms(text: str) -> list[str]:
+    """本文に含まれる「話題」の語を返す（重複なし、語順は辞書順）。
+
+    言及率は「その語を含む本文の件数」なので、1本文内の重複は数えない。
+    呼び出し側が集合にする前提で、ここで重複を落としている。
+    """
+    if not text:
+        return []
+    k = _key(text)
+    hit = _topic_cache.get(k)
+    if hit is not None:
+        return list(hit)          # 呼び出し側が壊さないようコピーを返す
+    out = sorted(_topic_vocab(text))
+    if len(_topic_cache) < _TOKEN_CACHE_MAX:
+        _topic_cache[k] = out
+    return list(out)
+
+
+def _topic_vocab(text: str) -> set:
+    """この本文に含まれる「話題」の語。品詞の判定だけを行う。"""
+    out = set()
+    with _tok_lock:
+        tokenizer = _tok()
+        for token in tokenizer.tokenize(text):
+            parts = token.part_of_speech.split(",")
+            if parts[0] not in _TOPIC_POS:
+                continue
+            if len(parts) > 1 and parts[1] in _TOPIC_POS_DETAIL_DROP:
+                continue
+            base = (token.base_form
+                    if token.base_form and token.base_form != "*"
+                    else token.surface)
+            if len(base) < 2 or base in _STOPWORDS:
+                continue
+            out.add(base)
+    return out
 
 
 def tokenize(text: str) -> list[str]:

@@ -114,6 +114,20 @@ def _slide_summaries(conn, target: str) -> dict:
     return out
 
 
+def _topic_shifts(conn, facility_id, change_points) -> dict:
+    """{'YYYY-MM': 言及率の動き}。失敗しても分析全体は落とさない。"""
+    if not facility_id or not change_points:
+        return {}
+    try:
+        from . import monthly_topics  # noqa: PLC0415
+
+        got = monthly_topics.shifts_for_change_points(
+            conn, facility_id, change_points)
+    except Exception:
+        return {}
+    return {ym: ms.as_facts() for ym, ms in got.items()}
+
+
 def _nmsi_cached(conn, target: str) -> dict | None:
     """保存済みの NMSI。無ければ None（計算はしない）。
 
@@ -490,6 +504,10 @@ def build_bundle(
         "monthly_pos_neg": monthly_pos_neg,
         "monthly_series": monthly_series,
         "change_points": change_points,
+        # SLIDE 4 — 変化点の月に言及率が動いた話題。**要約の材料専用**で、
+        #   画面には出さない。これが無いと、要因に触れた途端に口コミに
+        #   無い場面が書かれる（2026-11-29 までは手作業で集計していた）。
+        "topic_shifts": _topic_shifts(conn, fid, change_points),
         "voices": voices_result,
         "issues": _issues,
         "actions": _actions,
