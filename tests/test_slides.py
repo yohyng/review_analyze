@@ -487,7 +487,7 @@ def test_heatmap_rows_are_sorted_by_the_target_score(tmp_path):
 def test_slide3_has_chart_heatmap_and_diff_panels(tmp_path):
     b = _bundle(tmp_path, n_peers=4)
     html = slides.slide3_competitor_compare(b)
-    for t in ("指定競合との比較", "2〜5施設を横並びで比較し、自施設の立ち位置を把握します。",
+    for t in ("指定競合との比較", slides._lead_text("slide3_competitor_compare", b),
               f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較", "施設別スコアヒートマップ",
               "自施設だけの強み", "競合に負けている項目", "分析対象：5施設"):
         assert t in html, t
@@ -707,8 +707,7 @@ def test_slide5_renders_radar_tables_and_summary(tmp_path):
     assert "空間・体験分析" in html
     assert "乃村独自の空間分析指標" in html and "本ページの要約" in html
     assert "confidential" not in html        # 右上のタグは不要との判断で外した
-    n_axes = len(topic_score.SPACE_TOPICS)      # 数は直書きしない
-    assert f"空間と体験の質を{n_axes}の観点で評価し、改善の優先ポイントを可視化します。" in html
+    assert slides._lead_text("slide5_space_experience", b) in html
     assert "※ スコアは5点満点（高いほど評価が高いことを示します）" in html
     for i, t in enumerate(topic_score.SPACE_TOPICS, 1):
         # 軸名はホバー説明で包まれるので、番号と名前は隣接しない
@@ -915,8 +914,7 @@ def test_slide6_renders_four_cards(tmp_path):
                              peers_override=[])
     html = slides.slide6_voices(b)
     assert "特徴的な口コミ" in html
-    assert ("実際の来場者のリアルな声から、維持すべき価値や改善のヒント、"
-            "未来の企画につながる声を整理しました。") in html
+    assert slides._lead_text("slide6_voices", b) in html
     for q, _d in __import__("src.voices", fromlist=["voices"]).QUADRANTS:
         assert q in html
     assert "※上記は代表的なご意見（N=1）です。原文はそのまま掲載しています" in html
@@ -1802,3 +1800,44 @@ def test_slide5_detail_shows_the_category_column(tmp_path):
     assert "カテゴリ" in html
     i = html.index("カテゴリ")
     assert html.index("評価項目", i) > i     # カテゴリ列が評価項目より左
+
+
+# ── リード文（2026-11-29）──────────────────────────────────────── #
+def test_every_report_page_has_a_lead(tmp_path):
+    """全ページにリード文を置く。無いページがあると流れが切れる。"""
+    b = _bundle(tmp_path, n_peers=5)
+    for fn in slides._ALL_SLIDES:
+        assert slides._lead_text(fn, b), fn
+
+
+def test_leads_connect_to_the_previous_page(tmp_path):
+    """「何を見るページか」ではなく「前頁と何がつながるか」を書く。
+
+    各ページは別プロンプトで作られるので、そのまま並べると独立した分析の
+    寄せ集めになる。リード文の接続だけで読み進められる形にする。
+    """
+    b = _bundle(tmp_path, n_peers=5)
+    for fn, word in (("slide3_competitor_compare", "全体評価で見えた"),
+                     ("slide3_competitor_detail", "前頁の傾向"),
+                     ("slide4_timeline", "競合比較で見えた"),
+                     ("slide5_space_detail", "指標別比較のうち"),
+                     ("slide7_discussion", "踏まえ")):
+        assert word in slides._lead_text(fn, b), fn
+
+
+def test_lead_counts_come_from_the_data(tmp_path):
+    """件数は直書きしない。競合数・軸数が変わったら文面も追従する。"""
+    b = _bundle(tmp_path, n_peers=5)
+    assert "競合5施設" in slides._lead_text("slide3_competitor_detail", b)
+    b["peer_names"] = b["peer_names"][:3]
+    assert "競合3施設" in slides._lead_text("slide3_competitor_detail", b)
+    n = len(topic_score.SPACE_TOPICS)
+    assert f"{n}項目" in slides._lead_text("slide5_space_detail", b)
+
+
+def test_leads_are_rendered_on_the_page(tmp_path):
+    b = _bundle(tmp_path, n_peers=4)
+    for fn in ("slide1_facility_info", "slide2_market_position",
+               "slide4_timeline", "slide7_discussion"):
+        html = getattr(slides, fn)(b)
+        assert slides._lead_text(fn, b) in html, fn

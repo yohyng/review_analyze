@@ -207,7 +207,7 @@ def test_slide3_columns_are_self_peers_and_average(tmp_path):
     assert f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較" in html
     assert "施設別スコアヒートマップ" in html
     assert "自施設だけの強み" in html and "競合に負けている項目" in html
-    assert "2〜5施設を横並びで比較し、自施設の立ち位置を把握します。" in html
+    assert slides._lead_text("slide3_competitor_compare", b) in html
     # 列見出しは実名（2026-11-26）。最後の列だけ平均。
     for nm in ("target", "peer1", "peer2", "peer3", "競合平均"):
         assert nm in html, nm

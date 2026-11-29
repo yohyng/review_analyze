@@ -865,6 +865,75 @@ def _peer_cards_body(b: dict) -> str:
     return f'<div style="flex:1;display:flex;gap:1cqw;min-height:0;">{cards}</div>'
 
 
+# ── ページのリード文 ───────────────────────────────────────────── #
+#   2026-11-29: 「何を見るページか」ではなく「**前のページと何がつながるか**」
+#   を書く。各ページは別々のプロンプトで作られるので、そのままつなげると
+#   独立した分析の寄せ集めになる。リード文の接続だけで、読み進めたときに
+#   理解が積み上がる形にする（ページの中身は変えない）。
+#   文面は利用部門が仕上げた版（2026-11-27 の a.pptx）に合わせている。
+def _lead_text(slide: str, b: dict) -> str:
+    from . import topic_score  # noqa: PLC0415
+
+    n_peer = len(b.get("peer_names") or [])
+    n_axis = len(topic_score.DRIVER_TOPICS)
+    n_space = len(topic_score.SPACE_TOPICS)
+    return {
+        "slide1_facility_info":
+            "施設の基本情報と口コミの収集状況から、"
+            "以降の競合比較・体験分析の前提を確認します。",
+        "slide2_market_position":
+            "全体評価とカテゴリ別順位から、"
+            "自施設の相対的な強み・弱みを把握します。",
+        "slide2_market_detail":
+            f"全体評価の内訳を、{n_axis}指標のスコアと"
+            "総合体験評価マッピングで確認します。",
+        "slide3_competitor_compare":
+            f"{n_axis}指標の競合分布と施設別スコアから、"
+            "全体評価で見えた強み・弱みの内訳を確認します。",
+        "slide3_competitor_detail":
+            f"競合{n_peer}施設それぞれとの評価差から、前頁の傾向を具体化し、"
+            "体験価値の違いを仮説として整理します。",
+        "slide4_timeline":
+            "競合比較で見えた評価の特徴を、口コミの時間的な推移と"
+            "変化点という別の視点から検討します。",
+        "slide5_space_experience":
+            "指標別比較のうちコンテンツと空間設計を、"
+            "独自の空間分析指標で概観します。",
+        "slide5_space_detail":
+            f"指標別比較のうちコンテンツと空間設計の{n_space}項目を掘り下げ、"
+            "具体的な改善の着眼点を整理します。",
+        "slide6_voices":
+            "定量分析を補完する個別の口コミから、維持すべき価値と"
+            "体験上のつまずき、企画への示唆を抽出します。",
+        "slide7_discussion":
+            "比較・時間軸・空間分析と個別口コミを踏まえ、既存の魅力を伸ばす"
+            "施策と、体験のつまずきを改善する施策を議論します。",
+        "slide8_nmsi":
+            "体験の流れを7つのフェーズに分け、"
+            "どの段階が満足に効いているかを確認します。",
+        "slide9_data_quality":
+            "全ページの判断の前提となる口コミデータの範囲、"
+            "集計値および評価方法の違いを示します。",
+        "slide10_summary":
+            "ここまでの分析を一枚にまとめ、次の検討に引き継ぐ点を示します。",
+    }.get(slide, "")
+
+
+def lead(slide: str, b: dict, *, right: str = "") -> str:
+    """リード行。right を渡すと右端に添える（分析対象・期間など）。"""
+    txt = _lead_text(slide, b)
+    if not txt:
+        return ""
+    body = (f'<span style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
+            f'color:{T.INK};">{escape(txt)}</span>')
+    if not right:
+        return (f'<div style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
+                f'color:{T.INK};flex:none;">{escape(txt)}</div>')
+    return ('<div style="display:flex;align-items:center;'
+            'justify-content:space-between;gap:1.4cqw;flex:none;">'
+            + body + right + '</div>')
+
+
 def slide1_facility_info(b: dict) -> str:
     """SLIDE 1「施設・基本情報」。docs/design/slide_p03.png と同じ構成。"""
     period = b.get("period_label") or ""
@@ -891,10 +960,15 @@ def slide1_facility_info(b: dict) -> str:
     )
 
     body = body_area(
-        f'{left}'
-        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1.4cqw;">'
-        f'<div style="flex:1;display:flex;gap:1.4cqw;min-height:0;">{summary}{trend}</div>'
-        f'{peers}</div>'
+        lead("slide1_facility_info", b)
+        + '<div style="flex:1;display:flex;gap:1.4cqw;min-height:0;">'
+        + f'{left}'
+        + '<div style="flex:1;min-width:0;display:flex;flex-direction:column;'
+          'gap:1.4cqw;min-height:0;">'
+        + f'<div style="flex:1;display:flex;gap:1.4cqw;min-height:0;">'
+          f'{summary}{trend}</div>'
+        + f'{peers}</div></div>',
+        top=T.BODY_TOP_TIGHT, column=True, gap=.9,
     )
     # Google Places のコンテンツ（写真・住所）を出したときは帰属表示が必須。
     note = "※口コミ数・総合評価は収集した口コミの実測値です"
@@ -1298,7 +1372,10 @@ def slide2_market_position(b: dict) -> str:
     return canvas(
         slide_header("2", "市場内ポジション",
                      "　".join(x for x in (f"比較範囲：{scope}", meta) if x)),
-        body_area(f'{left}{right}'),
+        body_area(lead("slide2_market_position", b)
+                  + '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
+                  + f'{left}{right}</div>',
+                  top=T.BODY_TOP_TIGHT, column=True, gap=.9),
         footer(score_note(b)),
     )
 
@@ -1664,7 +1741,10 @@ def slide2_market_detail(b: dict) -> str:
     )
     return canvas(
         slide_header("2", f"{scope}ポジション", sub_title="詳細"),
-        body_area(f'{left}{right}'),
+        body_area(lead("slide2_market_detail", b)
+                  + '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
+                  + f'{left}{right}</div>',
+                  top=T.BODY_TOP_TIGHT, column=True, gap=.9),
         footer(score_note(b)),
     )
 
@@ -1963,10 +2043,8 @@ def slide3_competitor_compare(b: dict) -> str:
         )
     win, lose = _vs_peer_lists(b, topics)
     body = body_area(
-        f'<div style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
-        f'color:{T.INK};flex:none;">'
-        '2〜5施設を横並びで比較し、自施設の立ち位置を把握します。</div>'
-        '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
+        lead("slide3_competitor_compare", b)
+        +         '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
         # 見出しはデッキ 5P と同じ表記（2026-11-26）。満点は脚注に書いてある。
         + panel(f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較",
                 _compare_chart(b, topics),
@@ -2125,7 +2203,7 @@ def _peer_columns(b: dict) -> str:
     left.sort(key=order.get); right.sort(key=order.get)
 
     col = ('<div style="flex:1;min-width:0;display:flex;flex-direction:column;'
-           'gap:.55cqw;min-height:0;overflow:hidden;">')
+           'gap:.4cqw;min-height:0;overflow:hidden;">')
     return (f'{col}{"".join(left)}</div>'
             f'{col}{"".join(right)}</div>')
 
@@ -2140,10 +2218,12 @@ def slide3_competitor_detail(b: dict) -> str:
     cols = _peer_columns(b)
     if cols:
         body = body_area(
-            panel("比較対象施設との評価差分とその要約",
+            lead("slide3_competitor_detail", b)
+            + panel("比較対象施設との評価差分とその要約",
                   f'<div style="flex:1;min-height:0;display:flex;gap:1.4cqw;">'
                   f'{cols}</div>',
-                  style="flex:1", head_size=1.45, pad=".6cqw 1.2cqw")
+                  style="flex:1", head_size=1.45, pad=".6cqw 1.2cqw"),
+            top=T.BODY_TOP_TIGHT, column=True, gap=.9,
         )
         return canvas(_compare_header(b, True), body, footer(score_note(b)))
 
@@ -2361,9 +2441,10 @@ def slide4_timeline(b: dict) -> str:
 
     meta = f"分析期間：{period}" if period else ""
     # 要約があるときはグラフを固定高にして、残りを要約に回す。
-    body = (sub + f'<div style="height:21cqw;flex:none;display:flex;">'
+    _ld = lead("slide4_timeline", b)
+    body = (_ld + sub + f'<div style="height:19cqw;flex:none;display:flex;">'
             + chart_card + '</div>' + summary) if bullets else (
-        sub + chart_card + cp_block)
+        _ld + sub + chart_card + cp_block)
     return canvas(
         slide_header("4", "時間軸分析", meta),
         body_area(body, top=T.BODY_TOP_TIGHT, column=True, gap=.9),
@@ -2602,11 +2683,8 @@ def slide5_space_experience(b: dict) -> str:
         style="flex:1", pad=".8cqw",
     )
     body = body_area(
-        f'<div style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
-        f'color:{T.INK};flex:none;">'
-        f'空間と体験の質を{len(topic_score.SPACE_TOPICS)}の観点で評価し、'
-        '改善の優先ポイントを可視化します。</div>'
-        '<div style="flex:1;display:flex;gap:1.4cqw;min-height:0;">'
+        lead("slide5_space_experience", b)
+        +         '<div style="flex:1;display:flex;gap:1.4cqw;min-height:0;">'
         f'{left}'
         + panel("本ページの要約", _summary_cards(b),
                 style="width:44cqw;flex:none", pad="1.2cqw")
@@ -2858,8 +2936,7 @@ def slide5_space_detail(b: dict) -> str:
         '<div style="display:flex;align-items:center;justify-content:space-between;'
         'gap:1.4cqw;flex:none;">'
         f'<span style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
-        f'color:{T.INK};">空間と体験の質を{len(topic_score.SPACE_TOPICS)}の視点で評価し、'
-        '改善の優先ポイントを可視化します。</span>'
+        f'color:{T.INK};">{escape(_lead_text("slide5_space_detail", b))}</span>'
         f'<span style="font-size:1.22cqw;color:{T.INK_SUB};white-space:nowrap;">'
         f'分析対象：{n_fac}施設'
         + (f'　｜　分析期間：{escape(period)}' if period else "")
@@ -2982,11 +3059,8 @@ def slide6_voices(b: dict) -> str:
     if estimated:
         note += "／属性は口コミ本文からの推定です"
     body = body_area(
-        f'<div style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
-        f'color:{T.INK};flex:none;">'
-        '実際の来場者のリアルな声から、維持すべき価値や改善のヒント、'
-        '未来の企画につながる声を整理しました。</div>'
-        '<div style="flex:1;display:grid;grid-template-columns:1fr 1fr;'
+        lead("slide6_voices", b)
+        +         '<div style="flex:1;display:grid;grid-template-columns:1fr 1fr;'
         f'grid-template-rows:1fr 1fr;gap:1.2cqw;min-height:0;">{cards}</div>',
         top=T.BODY_TOP_TIGHT, column=True, gap=1.0,
     )
@@ -3207,7 +3281,8 @@ def slide7_discussion(b: dict) -> str:
     generated = any(getattr(i, "hypothesis", "") for i in issues)
 
     body = body_area(
-        f'<div style="flex:1.15;min-height:0;display:flex;">{_issue_table(issues)}</div>'
+        lead("slide7_discussion", b)
+        + f'<div style="flex:1.15;min-height:0;display:flex;">{_issue_table(issues)}</div>'
         '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
         + panel("優先度マトリクス（インパクト × 実現しやすさ）",
                 _priority_matrix(actions), head_size=1.25, pad=".8cqw")
@@ -3569,9 +3644,11 @@ def slide9_data_quality(b: dict) -> str:
                      f"全 {total:,} 件 ／ 分析に使えた {usable:,} 件",
                      sub_title="スコアの分母と、数値の幅"),
         body_area(
-            '<div style="flex:1;display:flex;flex-direction:column;min-height:0;">'
-            '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
-            f'{left}{right}</div>{warn}</div>', column=True),
+            lead("slide9_data_quality", b)
+            + '<div style="flex:1;display:flex;flex-direction:column;min-height:0;">'
+            + '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
+            + f'{left}{right}</div>{warn}</div>',
+            top=T.BODY_TOP_TIGHT, column=True, gap=.9),
         footer("※信頼区間は口コミ単位の95%区間。比率は Wilson score interval",
                tagline="顧客の声を、戦略と成長へ。"),
     )
