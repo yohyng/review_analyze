@@ -3859,17 +3859,26 @@ def slide10_summary(b: dict) -> str:
     )
 
 
+# 既定の構成（2026-11-29）。利用部門が仕上げた版（a.pptx・12枚）に合わせる。
+#   以下の2枚は**既定から外した**。役割が隣のページと重なるため。
+#     slide2_market_detail   … マッピングとマーケット傾向。3番の詳細と近い
+#     slide5_space_experience … レーダー。13項目の詳細ページと内容が重なる
+#   ページ自体は残してある。EXTRA_SLIDES を report_slides(extra=True) で足せる。
 _ALL_SLIDES = (
     "slide1_facility_info",
     "slide2_market_position",
-    "slide2_market_detail",
     "slide3_competitor_compare",
     "slide3_competitor_detail",
     "slide4_timeline",
-    "slide5_space_experience",
     "slide5_space_detail",
     "slide6_voices",
     "slide7_discussion",
+)
+
+# 既定では出さないが、必要なときに足せるページ。
+EXTRA_SLIDES = (
+    "slide2_market_detail",
+    "slide5_space_experience",
 )
 
 # 条件つきで増える枚。データが無ければ出ないので _ALL_SLIDES には入れない
@@ -3880,19 +3889,26 @@ OPTIONAL_SLIDES = ("slide8_nmsi", "slide9_data_quality")
 OPTIONAL_TAIL_SLIDES = ("slide8_vision", "slide10_summary")
 
 
-def report_slides(*, detail: bool = True) -> list:
+def report_slides(*, detail: bool = True, extra: bool = False) -> list:
     """レポートに載せるスライド描画関数を順番に返す。
 
-    detail=False なら「（詳細）」の3枚を外す（10枚 → 7枚）。
-    免責（slide0_disclaimer）は別枠なのでここには含めない。
+    detail=False なら「（詳細）」のページを外す。
+    extra=True なら EXTRA_SLIDES（既定から外した2枚）を元の位置に戻す。
+    表紙・免責は別枠なのでここには含めない。
     """
-    names = _ALL_SLIDES if detail else tuple(
-        n for n in _ALL_SLIDES if n not in DETAIL_SLIDES
-    )
+    names = list(_ALL_SLIDES)
+    if extra:
+        # 元の並びに戻す（マッピングは2番のあと、レーダーは時間軸のあと）
+        names.insert(names.index("slide2_market_position") + 1,
+                     "slide2_market_detail")
+        names.insert(names.index("slide4_timeline") + 1,
+                     "slide5_space_experience")
+    if not detail:
+        names = [n for n in names if n not in DETAIL_SLIDES]
     return [globals()[n] for n in names]
 
 
-def deck(b: dict, *, detail: bool = True) -> list[str]:
+def deck(b: dict, *, detail: bool = True, extra: bool = False) -> list[str]:
     """バンドルから実際に出す HTML を順に返す。
 
     固定の10枚（detail=False なら7枚）に続けて、データが揃っている
@@ -3902,14 +3918,14 @@ def deck(b: dict, *, detail: bool = True) -> list[str]:
     # 表紙と免責を先頭に置く（2026-11-29）。これまで deck() から漏れていて、
     # 出力した資料に表紙が無かった。
     out = [slide_cover(b), slide0_disclaimer(b)]
-    out += [fn(b) for fn in report_slides(detail=detail)]
+    out += [fn(b) for fn in report_slides(detail=detail, extra=extra)]
     out += [globals()[n](b) for n in OPTIONAL_SLIDES]
     out += [globals()[n](b) for n in OPTIONAL_TAIL_SLIDES]
     return [h for h in out if h and h.strip()]
 
 
-def deck_size(b: dict, *, detail: bool = True) -> int:
+def deck_size(b: dict, *, detail: bool = True, extra: bool = False) -> int:
     """描く前に枚数を知りたいとき（設定画面の「全N枚」表示）。"""
-    n = len(report_slides(detail=detail)) + 2      # 表紙＋免責
+    n = len(report_slides(detail=detail, extra=extra)) + 2   # 表紙＋免責
     return n + sum(1 for k in OPTIONAL_SLIDES + OPTIONAL_TAIL_SLIDES
                    if globals()[k](b).strip())

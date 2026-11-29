@@ -1225,25 +1225,40 @@ def test_slides_state_what_three_points_means(tmp_path):
 # --------------------------------------------------------------------------- #
 # レポートの構成（「詳細」ページを出すかどうか）
 # --------------------------------------------------------------------------- #
-def test_report_has_ten_slides_by_default():
+def test_report_matches_the_agreed_composition():
+    """既定は8枚（2026-11-29。a.pptx の12枚構成に合わせた）。
+
+    表紙・免責・戦略提案・APPENDIX を足して12枚になる。
+    """
     fns = slides.report_slides()
-    assert len(fns) == 10
+    assert len(fns) == 8
     assert fns[0] is slides.slide1_facility_info
     assert fns[-1] is slides.slide7_discussion
+    names = [f.__name__ for f in fns]
+    for n in slides.EXTRA_SLIDES:
+        assert n not in names, f"{n} は既定から外したはず"
+
+
+def test_extra_slides_go_back_in_their_original_places():
+    names = [f.__name__ for f in slides.report_slides(extra=True)]
+    assert len(names) == 10
+    assert names.index("slide2_market_detail") == \
+        names.index("slide2_market_position") + 1
+    assert names.index("slide5_space_experience") == \
+        names.index("slide4_timeline") + 1
 
 
 def test_detail_slides_can_be_dropped():
-    """「（詳細）」の3枚を外すと7枚構成になる。"""
+    """「（詳細）」を外した構成。"""
     fns = slides.report_slides(detail=False)
     names = [f.__name__ for f in fns]
-    assert len(fns) == 7
+    assert len(fns) == 6
     for n in slides.DETAIL_SLIDES:
         assert n not in names, f"{n} が外れていない"
     # 外すのは詳細だけ。本編は順番も含めてそのまま
     assert names == ["slide1_facility_info", "slide2_market_position",
                      "slide3_competitor_compare", "slide4_timeline",
-                     "slide5_space_experience", "slide6_voices",
-                     "slide7_discussion"]
+                     "slide6_voices", "slide7_discussion"]
 
 
 def test_detail_slide_names_all_exist():
