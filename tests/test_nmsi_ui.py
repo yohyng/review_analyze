@@ -127,11 +127,13 @@ def test_deck_is_unchanged_when_nmsi_was_never_computed(tmp_path):
     b = _bundle_with_nmsi(tmp_path)
     assert b["nmsi"] is None
 
-    fixed = [fn(b) for fn in slides.report_slides()]
+    # 先頭2枚は表紙と免責（2026-11-29 に deck へ追加）
+    fixed = [slides.slide_cover(b), slides.slide0_disclaimer(b)]
+    fixed += [fn(b) for fn in slides.report_slides()]
     assert slides.deck(b) == fixed
-    assert len(slides.deck(b)) == 10
-    assert len(slides.deck(b, detail=False)) == 7
-    assert slides.deck_size(b) == 10
+    assert len(slides.deck(b)) == 12        # 表紙＋免責＋10
+    assert len(slides.deck(b, detail=False)) == 9   # 表紙＋免責＋7
+    assert slides.deck_size(b) == 12
 
 
 def test_deck_gains_one_slide_when_nmsi_exists(tmp_path, monkeypatch):
@@ -142,10 +144,11 @@ def test_deck_gains_one_slide_when_nmsi_exists(tmp_path, monkeypatch):
     assert b["nmsi"] and b["nmsi"]["nmsi"] == 72.4
 
     d = slides.deck(b)
-    assert len(d) == 11
-    assert slides.deck_size(b) == 11
+    assert len(d) == 13      # 表紙＋免責＋11
+    assert slides.deck_size(b) == 13
     # 先頭10枚は未計算のときと同じ
-    assert d[:10] == [fn(b) for fn in slides.report_slides()]
+    # 表紙＋免責のあとの10枚は、追加スライドの有無で変わらない
+    assert d[2:12] == [fn(b) for fn in slides.report_slides()]
 
     last = d[-1]
     assert "72.4" in last and "高満足" in last

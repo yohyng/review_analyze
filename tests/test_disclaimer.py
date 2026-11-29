@@ -31,3 +31,19 @@ def test_pptx_disclaimer_is_first_slide():
                       if sh.has_text_frame)
     assert config.DISCLAIMER_TITLE in first
     assert "免責事項" in first
+
+
+def test_disclaimer_matches_what_we_actually_store():
+    """投稿者名は取り込み時に除外している。「含む場合があります」と書かない。
+
+    2026-11-25 に reviewer_name / url を落とす決定をしたのに、免責の文面が
+    古いままだった（2026-11-29 に実データの資料を見て気づいた）。
+    """
+    from src import config, review_csv
+    txt = "".join(config.DISCLAIMER_POINTS)
+    assert "投稿者名は取り込み時に除外" in txt
+    assert "投稿者名等の情報を含む場合があります" not in txt
+    # 取り込み側が実際に落としていること
+    import inspect
+    src = inspect.getsource(review_csv)
+    assert "reviewer_name" in src

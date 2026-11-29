@@ -3302,6 +3302,46 @@ def slide7_discussion(b: dict) -> str:
 # 冒頭「本レポートのご利用にあたって」— PDF には無いが、公開口コミを扱う以上
 # 免責は必ず先頭に置く。文面は config.DISCLAIMER_* を唯一の出典とする。
 # ═══════════════════════════════════════════════════════════════════════════
+def slide_cover(b: dict) -> str:
+    """表紙（2026-11-29 追加）。
+
+    利用部門が仕上げた版（a.pptx）の1枚目に合わせる。
+    日付は**データの取得日ではなく出力日**。混同しないよう、
+    集計期間は別行に出す。
+    """
+    from datetime import date  # noqa: PLC0415
+
+    target = escape(str(b.get("target") or ""))
+    period = escape(str(b.get("period_label_scope")
+                        or b.get("period_label") or ""))
+    n_rev = b.get("n_reviews") or 0
+    body = (
+        '<div style="flex:1;min-height:0;display:flex;flex-direction:column;'
+        'justify-content:center;align-items:center;gap:1.2cqw;">'
+        f'<div style="display:flex;align-items:baseline;gap:1cqw;">'
+        f'<span style="font-size:5.2cqw;font-weight:800;color:{T.NAVY};'
+        'letter-spacing:-.01em;">Voice</span>'
+        f'<span style="font-size:5.2cqw;font-weight:800;color:{T.ACCENT};'
+        'letter-spacing:-.01em;">BAUM</span>'
+        f'<span style="font-size:1.3cqw;font-weight:700;color:#fff;'
+        f'background:{T.ACCENT};border-radius:.4cqw;padding:.25cqw .8cqw;'
+        'align-self:center;">β版</span></div>'
+        f'<div style="width:14cqw;height:.28cqw;background:{T.ACCENT};'
+        'border-radius:.2cqw;margin:.6cqw 0;"></div>'
+        f'<div style="font-size:3.4cqw;font-weight:800;color:{T.INK};">'
+        f'{target}</div>'
+        f'<div style="font-size:1.7cqw;font-weight:700;color:{T.INK_SUB};">'
+        '口コミ分析レポート</div>'
+        f'<div style="margin-top:1.4cqw;font-size:1.15cqw;color:{T.INK_FAINT};'
+        'text-align:center;line-height:1.9;">'
+        + (f'口コミ収集期間：{period}<br>' if period else "")
+        + (f'分析対象：口コミ {n_rev:,} 件<br>' if n_rev else "")
+        + f'作成日：{date.today():%Y.%m.%d}</div>'
+        '</div>'
+    )
+    return canvas("", body_area(body, top=4.0, column=True), footer())
+
+
 def slide0_disclaimer(b: dict) -> str:
     from . import config
     rows = "".join(
@@ -3748,7 +3788,10 @@ def deck(b: dict, *, detail: bool = True) -> list[str]:
     OPTIONAL_SLIDES だけを足す。NMSI が未計算なら空文字が返るので落とす。
     **今までの10枚は、NMSI があってもなくても1枚も変わらない。**
     """
-    out = [fn(b) for fn in report_slides(detail=detail)]
+    # 表紙と免責を先頭に置く（2026-11-29）。これまで deck() から漏れていて、
+    # 出力した資料に表紙が無かった。
+    out = [slide_cover(b), slide0_disclaimer(b)]
+    out += [fn(b) for fn in report_slides(detail=detail)]
     out += [globals()[n](b) for n in OPTIONAL_SLIDES]
     out += [globals()[n](b) for n in OPTIONAL_TAIL_SLIDES]
     return [h for h in out if h and h.strip()]
@@ -3756,6 +3799,6 @@ def deck(b: dict, *, detail: bool = True) -> list[str]:
 
 def deck_size(b: dict, *, detail: bool = True) -> int:
     """描く前に枚数を知りたいとき（設定画面の「全N枚」表示）。"""
-    n = len(report_slides(detail=detail))
+    n = len(report_slides(detail=detail)) + 2      # 表紙＋免責
     return n + sum(1 for k in OPTIONAL_SLIDES + OPTIONAL_TAIL_SLIDES
                    if globals()[k](b).strip())

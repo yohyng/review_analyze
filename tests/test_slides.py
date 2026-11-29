@@ -1841,3 +1841,28 @@ def test_leads_are_rendered_on_the_page(tmp_path):
                "slide4_timeline", "slide7_discussion"):
         html = getattr(slides, fn)(b)
         assert slides._lead_text(fn, b) in html, fn
+
+
+# ── 表紙と免責（2026-11-29）──────────────────────────────────── #
+def test_deck_starts_with_cover_and_disclaimer(tmp_path):
+    b = _bundle(tmp_path, n_peers=4)
+    d = slides.deck(b)
+    assert d[0] == slides.slide_cover(b)
+    assert d[1] == slides.slide0_disclaimer(b)
+
+
+def test_cover_shows_the_facility_and_the_period(tmp_path):
+    b = _bundle(tmp_path, n_peers=4)
+    html = slides.slide_cover(b)
+    assert b["target"] in html
+    assert "Voice" in html and "BAUM" in html
+    assert "β版" in html and "口コミ分析レポート" in html
+
+
+def test_cover_separates_the_output_date_from_the_data_period(tmp_path):
+    """作成日と集計期間を混同させない。別の行に出す。"""
+    from datetime import date
+    b = _bundle(tmp_path, n_peers=4)
+    html = slides.slide_cover(b)
+    assert f"作成日：{date.today():%Y.%m.%d}" in html
+    assert "口コミ収集期間" in html
