@@ -2789,7 +2789,7 @@ def _axis_glossary(names: list[str] | None = None) -> str:
         '<div style="flex:none;width:6.6cqw;padding:.35cqw .5cqw;">カテゴリ</div>'
         '<div style="flex:none;width:2.4cqw;padding:.35cqw 0;'
         'text-align:center;">No.</div>'
-        '<div style="flex:none;width:8.4cqw;padding:.35cqw .5cqw;">評価項目</div>'
+        '<div style="flex:none;width:10.2cqw;padding:.35cqw .5cqw;">評価項目</div>'
         '<div style="flex:1;min-width:0;padding:.35cqw .5cqw;">定義</div></div>'
     )
 
@@ -2812,7 +2812,7 @@ def _axis_glossary(names: list[str] | None = None) -> str:
                 f'align-items:center;justify-content:center;font-size:.95cqw;'
                 f'color:{T.INK_SUB};font-variant-numeric:tabular-nums;">'
                 f'{no.get(m, "")}</div>'
-                f'<div style="flex:none;width:8.4cqw;padding:.2cqw .5cqw;'
+                f'<div style="flex:none;width:10.2cqw;padding:.2cqw .5cqw;'
                 f'display:flex;align-items:center;font-size:.98cqw;'
                 f'font-weight:700;color:{T.INK};line-height:1.2;">'
                 f'{escape(m)}</div>'
@@ -2823,6 +2823,39 @@ def _axis_glossary(names: list[str] | None = None) -> str:
             )
     return (f'<div style="flex:1;min-height:0;display:flex;'
             f'flex-direction:column;">{head}{out}</div>')
+
+
+def slide0_axes(b: dict) -> str:
+    """冒頭「評価軸一覧」（2026-11-30）。免責の次に置く。
+
+    原典「20261116 評価軸一覧」と同じ2列の表。左にコンテンツ・空間設計・
+    サービス、右に価格・決済以降。番号と定義は原典のまま。
+    """
+    from . import categories as cat  # noqa: PLC0415
+
+    cats = list(cat.CATEGORIES)
+    left = [m for c in cats[:3] for m in cat.CATEGORIES[c]]
+    right = [m for c in cats[3:] for m in cat.CATEGORIES[c]]
+
+    def col(names, flex):
+        return (f'<div style="flex:{flex};min-width:0;display:flex;'
+                f'border:1px solid {T.CARD_LINE};border-radius:{T.CARD_RADIUS};'
+                f'overflow:hidden;">{_axis_glossary(names)}</div>')
+
+    body = body_area(
+        f'<div style="flex:none;font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
+        f'color:{T.INK};">本レポートでは、口コミ本文を次の7カテゴリ・'
+        f'{len(left) + len(right)}項目の評価軸で集計しています。</div>'
+        '<div style="flex:1;min-height:0;display:flex;gap:1.4cqw;'
+        'align-items:flex-start;">'
+        + col(left, 1).replace("display:flex;border", "display:flex;align-self:stretch;border", 1)
+        + f'<div style="flex:1;min-width:0;height:{len(right) / len(left) * 100:.1f}%;'
+          'display:flex;">' + col(right, 1) + '</div>'
+        + '</div>',
+        top=T.BODY_TOP_TIGHT, column=True, gap=.9,
+    )
+    return canvas(slide_header("i", "評価軸一覧", "評価項目と定義"), body,
+                  footer("※ 定義は「評価軸一覧」（2026-11-16）の文言どおり"))
 
 
 def slide5_space_detail(b: dict) -> str:
@@ -3919,7 +3952,7 @@ def deck(b: dict, *, detail: bool = True, extra: bool = False) -> list[str]:
     """
     # 表紙と免責を先頭に置く（2026-11-29）。これまで deck() から漏れていて、
     # 出力した資料に表紙が無かった。
-    out = [slide_cover(b), slide0_disclaimer(b)]
+    out = [slide_cover(b), slide0_disclaimer(b), slide0_axes(b)]
     out += [fn(b) for fn in report_slides(detail=detail, extra=extra)]
     out += [globals()[n](b) for n in OPTIONAL_SLIDES]
     out += [globals()[n](b) for n in OPTIONAL_TAIL_SLIDES]
@@ -3928,6 +3961,6 @@ def deck(b: dict, *, detail: bool = True, extra: bool = False) -> list[str]:
 
 def deck_size(b: dict, *, detail: bool = True, extra: bool = False) -> int:
     """描く前に枚数を知りたいとき（設定画面の「全N枚」表示）。"""
-    n = len(report_slides(detail=detail, extra=extra)) + 2   # 表紙＋免責
+    n = len(report_slides(detail=detail, extra=extra)) + 3   # 表紙＋免責＋評価軸
     return n + sum(1 for k in OPTIONAL_SLIDES + OPTIONAL_TAIL_SLIDES
                    if globals()[k](b).strip())

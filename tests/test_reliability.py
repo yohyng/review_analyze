@@ -243,7 +243,7 @@ def test_slide9_is_absent_when_there_are_no_reviews(tmp_path):
     b = _bundle(tmp_path, [])
     assert b["reliability"]["total"] == 0
     assert slides.slide9_data_quality(b) == ""
-    assert slides.deck_size(b) == 10   # 表紙＋免責を含む
+    assert slides.deck_size(b) == 11   # 表紙＋免責＋評価軸を含む
 
 
 def test_slide9_shows_the_funnel_and_the_language_mix(tmp_path):
@@ -285,6 +285,6 @@ def test_deck_grows_by_one_with_the_data_slide(tmp_path):
 
     b = _bundle(tmp_path, [(5, "とても良い展示でした。")] * 50)
     d = slides.deck(b)
-    assert len(d) == 11 and slides.deck_size(b) == 11   # 表紙＋免責を含む
+    assert len(d) == 12 and slides.deck_size(b) == 12   # 表紙＋免責＋評価軸を含む
     # 表紙＋免責のあとの10枚は、追加スライドの有無で変わらない
-    assert d[2:10] == [fn(b) for fn in slides.report_slides()]
+    assert d[3:11] == [fn(b) for fn in slides.report_slides()]
