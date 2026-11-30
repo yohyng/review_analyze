@@ -828,10 +828,14 @@ def _review_summary_body(b: dict) -> str:
         )
 
     left = (cell("総口コミ数", f"{n_rev:,}", "件")
-            + (small("判定使用件数", f"{usable:,}", "件", "※既存分析の判定対象数")
+            + (small("判定使用件数", f"{usable:,}", "件", "※本文から評価軸を判定できた件数")
                if usable else ""))
-    right = (cell("総合スコア", f"{v:.1f}", "/100") + gauge if v is not None else
-             cell("総合スコア", "—", "未算出"))
+    # 「口コミ総合スコア」と呼ぶ（2026-11-30）。全体評価ページの「総合評価」
+    # カテゴリ（体験満足度など4軸）と別物なのに、同じ「総合」で順位が
+    # 食い違って見えた（5位 と 3位）。こちらは全評価軸の加重平均。
+    lab = b.get("score_label") or "口コミ総合スコア"
+    right = (cell(lab, f"{v:.1f}", "/100（全評価軸の加重平均）") + gauge
+             if v is not None else cell(lab, "—", "未算出"))
     return (
         '<div style="flex:1;display:flex;padding:1cqw .6cqw;min-height:0;">'
         f'<div style="flex:1;display:flex;flex-direction:column;gap:.6cqw;'
@@ -1027,10 +1031,11 @@ def slide1_facility_info(b: dict) -> str:
                   style="flex:1", pad=".9cqw 1.2cqw", align="left")
     n_peers = len(b.get("peer_display") or [])
     peers = panel(
-        "比較対象施設（同カテゴリの類似施設）",
+        b.get("peer_panel_title") or "比較対象施設（同カテゴリの類似施設）",
         _peer_cards_body(b),
         icon="◫",
-        note=f"※同カテゴリの{n_peers}施設を比較対象として設定" if n_peers else "",
+        note=(b.get("peer_panel_note") if b.get("peer_panel_note") is not None
+              else (f"※同カテゴリの{n_peers}施設を比較対象として設定" if n_peers else "")),
         style="flex:none;height:16.5cqw", pad="1cqw 1.2cqw",
     )
 
@@ -3041,7 +3046,7 @@ def slide0_axes(b: dict) -> str:
     原典「20261116 評価軸一覧」と同じ2列の表。左にコンテンツ・空間設計・
     サービス、右に価格・決済以降。番号と定義は原典のまま。
     """
-    from . import categories as cat  # noqa: PLC0415
+    from . import categories as cat, topic_score  # noqa: PLC0415
 
     cats = list(cat.CATEGORIES)
     left = [m for c in cats[:3] for m in cat.CATEGORIES[c]]
@@ -3055,7 +3060,11 @@ def slide0_axes(b: dict) -> str:
     body = body_area(
         f'<div style="flex:none;font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
         f'color:{T.INK};">本レポートでは、口コミ本文を次の7カテゴリ・'
-        f'{len(left) + len(right)}項目の評価軸で集計しています。</div>'
+        f'{len(left) + len(right)}項目の評価軸で集計しています。'
+        f'<span style="font-weight:400;color:{T.INK_SUB};">うち結果を表す'
+        f'{len(topic_score.OUTCOME_TOPICS)}項目（{"・".join(topic_score.OUTCOME_TOPICS)}）'
+        f'を除く{len(topic_score.DRIVER_TOPICS)}項目を「主要指標」として比較します。'
+        '</span></div>'
         '<div style="flex:1;min-height:0;display:flex;gap:1.4cqw;'
         'align-items:flex-start;">'
         + col(left, 1).replace("display:flex;border", "display:flex;align-self:stretch;border", 1)

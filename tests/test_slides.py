@@ -371,8 +371,8 @@ def test_slide2_shows_top3_and_categories(tmp_path):
     # peers_override 付き＝競合モードなので「選択競合の平均」が正しい。
     # v0.55.0 以前はここに「市場平均」と決め打ちで書かれていて、
     # このテストがその誤りを固定してしまっていた。
-    assert b["baseline_label"] == "選択競合の平均"
-    assert "選択競合の平均" in html
+    assert b["baseline_label"] == "競合平均"
+    assert "競合平均" in html
     assert "市場平均" not in html
 
 
@@ -1439,12 +1439,12 @@ def test_top3_baseline_label_follows_the_actual_comparison(tmp_path):
                                 peers_override=names[1:3])
 
     assert market["baseline_label"] == "全体平均"
-    assert comp["baseline_label"] == "選択競合の平均"
+    assert comp["baseline_label"] == "競合平均"   # 2026-11-30 に呼び名を統一
 
     m_html = slides.slide2_market_position(market)
     c_html = slides.slide2_market_position(comp)
-    assert "全体平均" in m_html and "選択競合の平均" not in m_html
-    assert "選択競合の平均" in c_html and "全体平均" not in c_html
+    assert "全体平均" in m_html and "競合平均" not in m_html
+    assert "競合平均" in c_html and "全体平均" not in c_html
 
 
 # --------------------------------------------------------------------------- #

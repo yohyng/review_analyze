@@ -228,7 +228,9 @@ def build_bundle(
         overall_topic[t] = (sum(vals) / len(vals)) if vals else 50.0
     has_baseline = bool(baseline_src) and multi
     baseline_label = (
-        ("選択競合の平均" if is_competitor_mode else "全体平均")
+        # 「競合平均」に統一（2026-11-30）。資料内で「選択競合の平均」
+        # 「比較基準」「競合平均」が混ざり、同じものか読み手が迷った。
+        ("競合平均" if is_competitor_mode else "全体平均")
         if has_baseline else "中立(50)"
     )
 

@@ -73,7 +73,7 @@ def test_competitor_mode_baseline_is_selected_peers_only(tmp_path):
 
     # peer1..3 の平均 = (50 + 52 + 54) / 3 = 52.0（target の60も far の90も含まない）
     assert comp["overall_topic"]["スタッフ対応"] == 52.0
-    assert comp["baseline_label"] == "選択競合の平均"
+    assert comp["baseline_label"] == "競合平均"   # 2026-11-30 に呼び名を統一
 
     # 強み差分もその基準に対して計算される（60 - 52 = +8.0pt）
     assert comp["strengths"][0][2] == 52.0
