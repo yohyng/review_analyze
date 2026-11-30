@@ -3603,6 +3603,7 @@ _ICONS = {
     "route": '<circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18h5a3 3 0 0 0 0-6H12a3 3 0 0 1 0-6h5"/>',
     "bench": '<path d="M3 9h18M4 13h16M6 9v10M18 9v10M5 5h14"/>',
     "speech": '<path d="M4 5h16v11H9l-5 4z"/>',
+    "shield": '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
 }
 
 
@@ -3659,7 +3660,41 @@ def _discussion_v2(b: dict) -> str:
             f'font-weight:800;padding:.55cqw 1.1cqw;letter-spacing:.04em;border-radius:.2cqw;">{escape(head)}</div>'
             f'{cards}</div>'
         )
-    return f'<div style="flex:1;min-height:0;display:flex;gap:1.4cqw;">{out}</div>'
+    band = _discussion_band(d.get("band"))
+    return (f'<div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:.7cqw;">'
+            f'<div style="flex:1;min-height:0;display:flex;gap:1.4cqw;">{out}</div>'
+            f'{band}</div>')
+
+
+def _discussion_band(c) -> str:
+    """両列にまたがる1行（弱みの1位など、どちらの列にも収まらない論点）。"""
+    if not c:
+        return ""
+    rows = "".join(
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:.15cqw;">'
+        f'<span style="font-size:.84cqw;font-weight:700;'
+        f'color:{T.NAVY};">{lab}</span>'
+        f'<span style="font-size:.98cqw;line-height:1.42;color:{T.INK};'
+        f'{"font-weight:800;" if lab == "議論したいこと" else ""}">'
+        f'{escape(str(c.get(k) or ""))}</span></div>'
+        for lab, k in (("口コミから見えたこと", "seen"),
+                       ("提案する施策", "proposal"),
+                       ("議論したいこと", "question")))
+    return (
+        '<div style="flex:none;display:flex;align-items:stretch;'
+        f'border:1px solid {T.CARD_LINE};border-radius:.7cqw;overflow:hidden;'
+        'box-shadow:0 1px 3px rgba(20,30,40,.08);background:#fff;">'
+        f'<div style="flex:none;width:21cqw;background:{T.NAVY};color:#fff;'
+        'padding:.7cqw 1cqw;display:flex;align-items:center;gap:.9cqw;">'
+        f'{_icon(c.get("icon", ""), 2.2, "#fff")}'
+        '<div style="display:flex;flex-direction:column;gap:.15cqw;">'
+        f'<span style="font-size:.82cqw;font-weight:700;opacity:.85;">'
+        f'{escape(str(c.get("tag") or ""))}</span>'
+        f'<span style="font-size:1.22cqw;font-weight:800;">'
+        f'{escape(str(c.get("title") or ""))}</span></div></div>'
+        '<div style="flex:1;min-width:0;display:flex;gap:1.4cqw;padding:.6cqw 1.1cqw;">'
+        f'{rows}</div></div>'
+    )
 
 
 def slide7_discussion(b: dict) -> str:
