@@ -98,3 +98,18 @@ def test_generated_pages_render_in_the_new_layout(monkeypatch):
     assert "強化すべきポイント" in slides.slide7_discussion(b)
     assert "弱み1位" in slides.slide7_discussion(b)
     assert "「前」から" in slides.slide8_vision(b)
+
+
+def test_foreign_excerpt_carries_its_translation(monkeypatch):
+    """日本語以外の抜粋には保存済みの和訳を併記する。日本語には付けない。"""
+    from src import slides
+    b = _b()
+    b["voices"][1].raw_ja = "博物館は閉館していた。"
+    _fake(monkeypatch, {"cards": [{"title": "t", "summary": "s", "excerpt": "",
+                                   "implication": "i"}] * 2})
+    s, err = ss.generate("slide6_voices", b, "KEY")
+    assert not err
+    assert s.data["cards"][0]["quote_ja"] == ""
+    assert s.data["cards"][1]["quote_ja"] == "博物館は閉館していた。"
+    html = slides._voice_cards_v2(s.data["cards"])
+    assert "和訳（AI）" in html and "博物館は閉館していた。" in html

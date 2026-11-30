@@ -304,8 +304,11 @@ DECK = {
          "source": "Sheet1 / F6490", "date": "2024-05-13"},
         {"kind": "重大な不満", "title": "来館前の案内と現地情報の食い違い",
          "summary": "電話で開館を確認した家族が、現地に到着すると閉館していたと報告。案内の不一致に強い不満を示している。",
-         "quote_lang": "英語・日本語要約",
+         "quote_lang": "英語",
          "quote": "〔前略〕We called Nagoya science museum at 9am to see if it is open. Call teller answered “Yes we are open today” 6 of us rode bus and train to get to Nagoya Science Museum. Finally we arrived noon. We found out that Museum was closed.〔後略〕",
+         "quote_ja": "9時に名古屋市科学館へ電話して開館しているか確認したところ、"
+                     "「今日は開館しています」との答えだった。6人でバスと電車を"
+                     "乗り継ぎ、正午に到着すると閉館していた。",
          "implication": "来館前の案内と当日の開館情報を一致させる。",
          "source": "Sheet1 / F5766", "date": "2026-06-04"},
         {"kind": "潜在的なニーズ", "title": "体験ラボの参加機会を広げる",

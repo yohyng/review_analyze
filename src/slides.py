@@ -3414,13 +3414,22 @@ def _voice_cards_v2(cards: list) -> str:
             f'<div style="font-size:.86cqw;font-weight:700;color:{T.INK_MUTE};">口コミ要約</div>'
             f'<div style="font-size:1.12cqw;line-height:1.5;color:{T.INK};">'
             f'{escape(c.get("summary") or "")}</div>'
-            f'<div style="flex:1;min-height:0;margin-top:.35cqw;background:{T.QUOTE_BG};'
-            'border-radius:.5cqw;padding:.45cqw .8cqw;overflow:hidden;">'
-            f'<div style="font-size:.78cqw;font-weight:700;color:{T.INK_SUB};">'
+            # 訳を併記するカードは文字を一段小さくし、箱を中身の高さにする
+            # （カードは高さ固定なので、そのままだと示唆の行に重なる）
+            + (f'<div style="flex:none;margin-top:.35cqw;background:{T.QUOTE_BG};'
+               'border-radius:.5cqw;padding:.4cqw .8cqw;">'
+               if c.get("quote_ja") else
+               f'<div style="flex:1;min-height:0;margin-top:.35cqw;background:{T.QUOTE_BG};'
+               'border-radius:.5cqw;padding:.45cqw .8cqw;">')
+            + f'<div style="font-size:.78cqw;font-weight:700;color:{T.INK_SUB};">'
             f'原文抜粋<span style="color:{T.INK_FAINT};margin:0 .3cqw;">|</span>'
             f'{escape(c.get("quote_lang") or "")}</div>'
-            f'<div style="font-size:.82cqw;line-height:1.5;color:{T.INK_MUTE};">'
-            f'{escape(c.get("quote") or "")}</div></div>'
+            f'<div style="font-size:{.72 if c.get("quote_ja") else .82}cqw;line-height:1.45;'
+            f'color:{T.INK_MUTE};">{escape(c.get("quote") or "")}</div>'
+            + (f'<div style="font-size:.74cqw;line-height:1.45;color:{T.INK_SUB};'
+               f'margin-top:.15cqw;"><span style="font-weight:700;">和訳（AI）</span>　'
+               f'{escape(c["quote_ja"])}</div>' if c.get("quote_ja") else "")
+            + '</div>'
             '<div style="display:flex;gap:1.2cqw;align-items:baseline;margin-top:.45cqw;">'
             f'<span style="flex:none;width:7.2cqw;font-size:1.0cqw;font-weight:800;color:{T.NAVY};">企画への示唆</span>'
             f'<span style="flex:1;min-width:0;font-size:1.1cqw;color:{T.INK};">'

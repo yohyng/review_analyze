@@ -161,3 +161,29 @@ def test_analysis_reads_the_translation_not_the_original(conn, monkeypatch):
     res = topic_score.analyze_facility(conn, "デモ館")
     # 日本語のネガ語に当たるので、中立(50)から下へ動く
     assert res.weighted_sentiment_100 < 50.0
+
+
+def test_peers_are_translated_too(conn, monkeypatch):
+    """比較施設の英語の口コミも訳す。訳さないと比較施設だけ中立のまま。"""
+    db.upsert_facility(conn, "競合館", ftype="comparison")
+    _add(conn, ["The planetarium was great"])
+    peer = conn.execute("SELECT id FROM facility WHERE name='競合館'").fetchone()["id"]
+    conn.execute("INSERT INTO review(facility_id, review_id, rating, text, review_date)"
+                 " VALUES (?,?,?,?,?)", (peer, "p1", 2, "The staff were rude", "2026-01-15"))
+    conn.commit()
+    ids = _ids(conn)
+    _fake(monkeypatch, {i: "訳" for i in ids})
+    res = tr.run(conn, "KEY", facility_name=["デモ館", "競合館"])
+    assert res.translated == 2
+
+
+def test_other_facilities_are_not_translated(conn, monkeypatch):
+    """指定していない施設は訳さない（課金しない）。"""
+    db.upsert_facility(conn, "無関係館", ftype="comparison")
+    other = conn.execute("SELECT id FROM facility WHERE name='無関係館'").fetchone()["id"]
+    conn.execute("INSERT INTO review(facility_id, review_id, rating, text, review_date)"
+                 " VALUES (?,?,?,?,?)", (other, "o1", 2, "Not related", "2026-01-15"))
+    conn.commit()
+    calls = _fake(monkeypatch, {})
+    tr.run(conn, "KEY", facility_name=["デモ館"])
+    assert calls == []

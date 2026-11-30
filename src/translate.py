@@ -86,17 +86,24 @@ def mark_languages(conn) -> int:
     return n
 
 
-def pending(conn, facility_name: str | None = None) -> list:
-    """訳が必要でまだ訳していない行を [(id, text), ...] で返す。"""
+def pending(conn, facility_name=None) -> list:
+    """訳が必要でまだ訳していない行を [(id, text), ...] で返す。
+
+    facility_name は施設名1つか、施設名のリスト。比較施設も同じ条件で
+    訳さないと、比較施設の英語の口コミだけ中立(50)のまま数えられ、
+    比較の土俵が揃わない（2026-11-30）。
+    """
     ph = ",".join("?" * len(TRANSLATABLE))
     sql = ("SELECT r.id, r.text FROM review r "
            "JOIN facility f ON f.id = r.facility_id "
            f"WHERE r.text_lang IN ({ph}) AND r.text_ja IS NULL "
            "AND r.text IS NOT NULL AND r.text != ''")
     args: list = list(TRANSLATABLE)
-    if facility_name:
-        sql += " AND f.name = ?"
-        args.append(facility_name)
+    names = ([facility_name] if isinstance(facility_name, str)
+             else list(facility_name or []))
+    if names:
+        sql += f" AND f.name IN ({','.join('?' * len(names))})"
+        args.extend(names)
     rows = conn.execute(sql, tuple(args)).fetchall()
     out = []
     for r in rows:
@@ -132,7 +139,7 @@ def _translate_batch(rows: list, api_key: str) -> tuple[dict, str]:
     return out, ""
 
 
-def run(conn, api_key: str, *, facility_name: str | None = None,
+def run(conn, api_key: str, *, facility_name=None,
         batch: int = BATCH, progress_cb=None) -> Result:
     """未判定に言語を入れ、日本語以外を訳して保存する。
 

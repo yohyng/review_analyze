@@ -1199,8 +1199,10 @@ def _analysis_worker(prog: dict) -> None:
             from src import translate as _tr  # noqa: PLC0415
 
             _mark(prog, "口コミの言語判定・和訳")
+            # 対象施設だけでなく比較施設も訳す（比較の土俵を揃える）。
+            _tr_names = [tgt] + list(prog.get("_peers_for_bundle") or [])
             _trres = _tr.run(
-                tconn, akey or "", facility_name=tgt,
+                tconn, akey or "", facility_name=_tr_names,
                 progress_cb=lambda i, n: prog.update(
                     detail=f"日本語以外の口コミを和訳中（{i}/{n}）"))
             if _trres.translated:

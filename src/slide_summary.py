@@ -940,6 +940,11 @@ def _verbatim(excerpt: str, raw: str) -> str:
     return cut + ("〔後略〕" if len(cut) < len(rw) and not cut.endswith("…") else "")
 
 
+def review_clip(t: str) -> str:
+    from . import review_evidence  # noqa: PLC0415
+    return review_evidence.clip(t, 120) if t else ""
+
+
 def _parse_voices(slide: str, data: dict, b: dict):
     from . import reliability  # noqa: PLC0415
 
@@ -956,6 +961,9 @@ def _parse_voices(slide: str, data: dict, b: dict):
             "title": _s(g.get("title")) or (getattr(v, "quote", "") or "")[:20],
             "summary": _s(g.get("summary")),
             "quote": _verbatim(g.get("excerpt"), raw),
+            # 日本語以外の原文には保存済みの和訳を併記する（訳は AI によるもの）
+            "quote_ja": (review_clip(getattr(v, "raw_ja", "") or "")
+                         if lang != "ja" else ""),
             "quote_lang": {"ja": "日本語", "mixed": "日本語・英語",
                            "foreign": "日本語以外"}.get(lang, ""),
             "implication": _s(g.get("implication")),

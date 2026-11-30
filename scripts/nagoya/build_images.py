@@ -20,6 +20,15 @@ PEERS = ["名古屋市美術館", "でんきの科学館", "トヨタ産業技�
          "JR東海　リニア・鉄道館", "名古屋港水族館"]
 
 conn = db.get_conn(); db.init_db(conn)
+
+# ── 日本語以外の口コミを和訳してから集計する（アプリの分析と同じ順番）─── #
+#   言語の判定は通信しないので常に通す。和訳はキーがあるときだけ。
+from src import translate, llm
+_key = llm.get_api_key()
+_tr = translate.run(conn, _key or "", facility_name=[TARGET] + PEERS)
+print(f"和訳: 判定 {_tr.scanned} 件 / 訳が必要 {_tr.needed} 件 / 訳した {_tr.translated} 件"
+      + ("" if _key else "（キーが無いので和訳は未実施）"))
+
 names = [r["name"] for r in conn.execute("SELECT name FROM facility").fetchall()]
 matrix = {n: topic_score.analyze_facility(conn, n) for n in names}
 for n in names:

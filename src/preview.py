@@ -133,6 +133,32 @@ def _topic_shifts(conn, facility_id, change_points) -> dict:
     return {ym: ms.as_facts() for ym, ms in got.items()}
 
 
+def _attach_translations(conn, facility_id, vs):
+    """代表口コミに、保存済みの和訳（text_ja）を raw_ja として添える。
+
+    引用は原文が正なので raw は変えない。日本語以外の抜粋の下に
+    訳を併記するために使う（2026-11-30）。訳が無ければ何もしない。
+    """
+    if not vs or not facility_id:
+        return vs
+    for v in vs:
+        raw = (getattr(v, "raw", "") or "").strip()
+        if not raw or getattr(v, "raw_ja", None):
+            continue
+        try:
+            row = conn.execute(
+                "SELECT text_ja FROM review WHERE facility_id = ? AND text = ? "
+                "AND text_ja IS NOT NULL LIMIT 1", (facility_id, raw)).fetchone()
+        except Exception:
+            row = None
+        if row and row[0]:
+            try:
+                v.raw_ja = row[0]
+            except Exception:
+                pass
+    return vs
+
+
 def _facility_counts(conn, names: list) -> list:
     """[(施設名, 口コミ件数), ...]。並びは渡した順（対象施設が先頭）。"""
     out = []
@@ -565,7 +591,7 @@ def build_bundle(
         # APPENDIX（20261127版）。対象→比較施設の順の件数と、収集期間（日単位）。
         "facility_counts": _facility_counts(conn, [target] + list(peer_valid)),
         "data_range": _data_range(conn, [target] + list(peer_valid)),
-        "voices": voices_result,
+        "voices": _attach_translations(conn, fid, voices_result),
         "issues": _issues,
         "actions": _actions,
         # SLIDE 1（施設・基本情報）— 比較対象カード（同カテゴリ優先・写真つき最大5件）
