@@ -387,7 +387,10 @@ def test_setup_screen_reads_facility_stats_through_the_cache():
 
 def test_mode_buttons_change_state_in_on_click():
     """`if st.button: ...; st.rerun()` だと押すたびに再描画が2回走る。"""
-    blk = _selected_block()
+    # 2択カードは _market_mode_cards に移した（SHOW_MARKET_MODE で出し分け）
+    import inspect
+    from src.ui import analysis_mode as am
+    blk = inspect.getsource(am._market_mode_cards)
     for key in ("an_type_btn_competitor", "an_type_btn_market"):
         i = blk.index(f'key="{key}"')
         assert "on_click=_set_state" in blk[i:i + 200], key
@@ -430,3 +433,14 @@ def test_reselect_clears_the_search_box_before_it_renders():
     blk = SRC[SRC.index("def _reselect"):SRC.index("def _resolve_kaizode_key")]
     assert 'st.session_state["an_target"] = None' in blk
     assert 'st.session_state.pop("an_search", None)' in blk
+
+
+
+def test_market_mode_is_hidden_but_kept():
+    """市場比較は画面に出さない。機能は残す（2026-11-30）。"""
+    from pathlib import Path
+    from src.ui import analysis_mode as am
+    assert am.SHOW_MARKET_MODE is False
+    src = Path("src/ui/analysis_mode.py").read_text(encoding="utf-8")
+    assert "if SHOW_MARKET_MODE:" in src
+    assert callable(am._market_mode_cards)

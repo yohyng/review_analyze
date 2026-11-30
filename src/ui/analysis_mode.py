@@ -130,6 +130,38 @@ PEERS_KEY = "an_peers"
 PEERS_WIDGET = "an_peers_multi"
 MAX_PEERS = 5
 
+# 市場全体との比較を画面に出すか（2026-11-30 に非表示にした）。
+#   当面は「調べている既存施設のうち最大5施設と比べる」だけにする。
+#   **機能とデータは残す**（preview.build_bundle の市場モード、
+#   comparison_scope="market"、旧名のページ見出しなど）。True に戻せば
+#   画面の2択カードが戻る。
+SHOW_MARKET_MODE = False
+
+
+def _market_mode_cards(col_c, col_m, an_type: str, n_others: int) -> None:
+    """「指定競合／マーケット比較」の2択カード。SHOW_MARKET_MODE のときだけ出す。"""
+    with col_c:
+        # on_click で状態を変える。ボタンの戻り値を見てから
+        # st.rerun() すると、押すたびに再描画が2回走る
+        # （2026-11-26 実測で1クリック約13問い合わせ→半分に）。
+        st.button(
+            "🎯 指定競合との比較",
+            help="最大5施設を選んで詳細な強み・弱みを比較します",
+            width="stretch",
+            type="primary" if an_type == "competitor" else "secondary",
+            key="an_type_btn_competitor",
+            on_click=_set_state, args=("an_analysis_type", "competitor"),
+        )
+    with col_m:
+        st.button(
+            "📊 マーケット比較",
+            help=f"DB内 {n_others} 施設全体との比較で市場ポジションを把握します",
+            width="stretch",
+            type="primary" if an_type == "market" else "secondary",
+            key="an_type_btn_market",
+            on_click=_set_state, args=("an_analysis_type", "market"),
+        )
+
 
 def peer_widget_key() -> str:
     """比較施設の multiselect のキー。**追加のたびに変える**。
@@ -1649,28 +1681,15 @@ def render():
                 if _stats_ok:
                     # ── 分析タイプ選択（2択カード）──────────────────────── #
                     _an_type = st.session_state.get("an_analysis_type", "competitor")
-                    _tc, _tm = st.columns(2)
-                    with _tc:
-                        # on_click で状態を変える。ボタンの戻り値を見てから
-                        # st.rerun() すると、押すたびに再描画が2回走る
-                        # （2026-11-26 実測で1クリック約13問い合わせ→半分に）。
-                        st.button(
-                            "🎯 指定競合との比較",
-                            help="最大5施設を選んで詳細な強み・弱みを比較します",
-                            width="stretch",
-                            type="primary" if _an_type == "competitor" else "secondary",
-                            key="an_type_btn_competitor",
-                            on_click=_set_state, args=("an_analysis_type", "competitor"),
-                        )
-                    with _tm:
-                        st.button(
-                            "📊 マーケット比較",
-                            help=f"DB内 {len(_others)} 施設全体との比較で市場ポジションを把握します",
-                            width="stretch",
-                            type="primary" if _an_type == "market" else "secondary",
-                            key="an_type_btn_market",
-                            on_click=_set_state, args=("an_analysis_type", "market"),
-                        )
+                    if not SHOW_MARKET_MODE:
+                        # 画面からは選べない。前の状態で market が残っていても戻す。
+                        _an_type = "competitor"
+                        st.session_state["an_analysis_type"] = "competitor"
+                    if SHOW_MARKET_MODE:
+                        _tc, _tm = st.columns(2)
+                        _market_mode_cards(_tc, _tm, _an_type, len(_others))
+                    else:
+                        st.markdown(f"**比較する施設**（調べている施設から最大{MAX_PEERS}件）")
 
                     _html("<div style='height:8px'></div>")
 
@@ -1708,9 +1727,10 @@ def render():
                             if not _selected_peers:
                                 _run_block = (
                                     "比較する施設を1件以上選んでください。"
-                                    "選ばずに進めると、指定競合ではなく**市場全体**"
-                                    "との比較になります（それでよければ"
-                                    "「📊 マーケット比較」を選んでください）。"
+                                    + ("選ばずに進めると、指定競合ではなく**市場全体**"
+                                       "との比較になります（それでよければ"
+                                       "「📊 マーケット比較」を選んでください）。"
+                                       if SHOW_MARKET_MODE else "")
                                 )
                         else:
                             st.info(
