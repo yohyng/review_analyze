@@ -116,11 +116,16 @@ def test_layout_metrics_match_readme():
 
 
 def test_structural_font_sizes_match_readme():
-    """骨格の級数は正典のまま動かさない。"""
-    assert T.FS["slide_title"] == 2.30   # スライドタイトル 2.3cqw/800
-    assert T.FS["slide_num"] == 2.70     # 番号タイルの数字 2.7cqw/800
-    assert T.FS["panel_head"] == 1.35    # カード見出し 1.35cqw/700
-    assert T.FS["footer_mark"] == 1.50   # Voice BAUM 1.5cqw/800
+    """骨格の級数。2026-11-30 に利用部門の仕上げ版（20261127版）へ合わせた。
+
+    正典（README §2）は タイトル 2.3 / 番号 2.7 / ワードマーク 1.5 だったが、
+    仕上げ版ではタイトルを中央に大きく置き、ワードマークも大きくしている。
+    以後はこちらを正とする。**黙って戻さないこと。**
+    """
+    assert T.FS["slide_title"] == 2.90   # スライドタイトル（中央寄せ・800）
+    assert T.FS["slide_num"] == 3.00     # 番号タイルの数字
+    assert T.FS["panel_head"] == 1.35    # カード見出し 1.35cqw/700（正典のまま）
+    assert T.FS["footer_mark"] == 1.80   # Voice BAUM
     assert T.FS["big_number"] == 3.40
 
 
@@ -139,9 +144,19 @@ def test_body_font_sizes_are_raised_above_the_readme_minimums():
 
 def test_font_stack_loads_both_families_including_weight_800():
     """見出しは800。Noto Sans JP の 800 を読まないと和文が合成太字になる。"""
-    assert "Noto Sans JP" in T.FONT_STACK and "Manrope" in T.FONT_STACK
     assert "Noto+Sans+JP:wght@400;500;700;800" in T.FONT_URL
-    assert "Manrope:wght@400;500;600;700;800" in T.FONT_URL
+
+
+def test_font_stack_is_one_japanese_family_first():
+    """和文・欧文とも Noto Sans CJK JP を先頭にする（20261127版）。
+
+    欧文を Manrope にしていた頃は、数字と和文で書体が切り替わって見えた。
+    また 'Noto Sans CJK JP' が無い環境では中国語字形に落ちたので、
+    画像書き出し環境に入っている名前を先頭に置く。
+    """
+    first = T.FONT_STACK.split(",")[0].strip().strip("'")
+    assert first == "Noto Sans CJK JP"
+    assert "Manrope" not in T.FONT_STACK
 
 
 def test_report_theme_is_not_the_app_ui_theme():

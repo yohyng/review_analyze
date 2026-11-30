@@ -274,7 +274,7 @@ def test_slide_without_places_photos_is_unchanged(conn):
     b = preview.build_bundle(conn, "対象館", {}, None, None)
     html = slides.slide1_facility_info(b)
     assert "写真: " not in html
-    assert "実測値" in html
+    assert "集計値" in html   # 20261127版の注記「収集した口コミの集計値です」
 
 
 # --------------------------------------------------------------------------- #

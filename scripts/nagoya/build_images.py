@@ -43,6 +43,15 @@ if _a:
 _gen = set(preview._slide_summaries(conn, TARGET))
 print(f"文章: 生成済み {len(_gen)} 枚 / 手書き上書き {len(nagoya_texts.SUMMARIES)} 枚")
 
+# ── 20261127版の構成・ページ名・新しいページの中身 ─────────────────── #
+for _k, _v in nagoya_texts.DECK.items():
+    b[_k] = _v
+# APPENDIX：施設ごとの件数（並びは対象 → 比較5施設）
+_cnt = {r[0]: r[1] for r in conn.execute(
+    "SELECT f.name, COUNT(*) FROM review r JOIN facility f ON f.id=r.facility_id "
+    "GROUP BY f.name")}
+b["facility_counts"] = [(n.replace("　", " "), _cnt.get(n, 0)) for n in [TARGET] + PEERS]
+
 html_list = slides.deck(b, detail=True)
 print(f"スライド {len(html_list)} 枚")
 
@@ -51,10 +60,10 @@ pages = []
 for i, h in enumerate(html_list, 1):
     p = OUT / f"page_{i:02d}.html"
     p.write_text(
-        '<!doctype html><meta charset="utf-8">'
+        '<!doctype html><html lang="ja"><meta charset="utf-8">'
         '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;800&display=swap" rel="stylesheet">'
         '<style>*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;'
-        'width:1600px;font-family:"Noto Sans JP",sans-serif}</style>'
+        'width:1600px;font-family:"Noto Sans CJK JP",sans-serif}</style>'
         + slides.TOOLTIP_CSS + h, encoding="utf-8")
     pages.append(p)
 

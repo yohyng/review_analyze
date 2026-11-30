@@ -48,6 +48,20 @@ SUB         = INK_SUB     # 旧名の別名（軸ラベル等）
 MUTED       = "#8A90A0"   # 「市場平均 3.4」のような添え字
 
 CARD_LINE   = "#E3E5EA"   # カード枠
+
+# ── 20261127版で増えた色（利用部門の仕上げ版に合わせた）────────────── #
+CARD_BG     = "#F8F9FC"   # 影つきカードの地
+QUOTE_BG    = "#EDEFF3"   # 原文抜粋・全体まとめの灰色の地
+RANGE_BAR   = "#B8BDC8"   # 競合の最小〜最大の帯
+RANGE_TICK  = "#6B7280"   # 競合平均の目盛り
+COUNT_BAR   = "#A9B3CC"   # APPENDIX の件数バー（自施設以外）
+RED         = "#D8434C"   # 「重大な不満」
+GOLD        = "#C9861A"   # 「潜在的なニーズ」・B案
+GOLD_SOFT   = "#FBF1DF"
+TEAL        = "#1F8A7A"   # C案
+TEAL_SOFT   = "#E3F2EF"
+INDIGO      = "#3F5BC4"   # 「改善すべきポイント」の帯
+INDIGO_SOFT = "#E7ECF8"
 LINE        = "#EDEFF3"   # 内部罫線
 TABLE_HEAD  = "#F3F5F8"   # 表ヘッダ地
 PAGE_BG     = "#FFFFFF"
@@ -192,8 +206,13 @@ MATRIX_LEGEND = [
 # タイポグラフィ（README §2「タイポグラフィ」）
 #   Noto Sans JP ＋ Manrope（数字・英字）。Streamlit 側で Google Fonts を読み込む。
 # --------------------------------------------------------------------------- #
+# 20261127版は和文・欧文とも Noto Sans CJK JP で組まれている。
+#   以前は欧文を Manrope にしていたが、数字と和文の字面がそろわず、
+#   1行の中で書体が切り替わって見えた。和文と同じ書体に統一する。
+#   'Noto Sans CJK JP' を 'Noto Sans JP' より前に置くのは、画像書き出し
+#   環境に入っているのが前者だから（無いと中国語字形に落ちる）。
 FONT_STACK = (
-    "Manrope, 'Noto Sans JP', 'Yu Gothic', YuGothic, "
+    "'Noto Sans CJK JP', 'Noto Sans JP', 'Yu Gothic', YuGothic, "
     "'Hiragino Sans', Meiryo, system-ui, sans-serif"
 )
 FONT_URL = (
@@ -224,14 +243,14 @@ SLIDE_SHADOW = ("0 1px 2px rgba(20,30,40,.05),"
 #    正典のまま動かさない。
 FS = {
     # ── 骨格：README §2 の値そのまま ─────────────────────────── #
-    "slide_title":  2.30,   # スライドタイトル（白・800）
-    "slide_num":    2.70,   # 番号タイルの数字（白・800）
+    "slide_title":  2.90,   # スライドタイトル（白・800）。20261127版に合わせ 2.3→2.9
+    "slide_num":    3.00,   # 番号タイルの数字（白・800）
     "panel_head":   1.35,   # カード見出し（白・700）
     "panel_head_s": 1.25,   # 幅の狭いカードの見出し
-    "footer_mark":  1.50,   # Voice BAUM のワードマーク（800）
+    "footer_mark":  1.80,   # Voice BAUM のワードマーク（800）
     "big_number":   3.40,   # 「4.12」など
     # ── 本文まわり：読めるように一段上げた ────────────────────── #
-    "slide_meta":   1.15,   # ヘッダー右の補足（正典 1.05）
+    "slide_meta":   1.40,   # ヘッダー右の補足。20261127版に合わせ 1.15→1.4
     "slide_lead":   1.20,   # 本文先頭のリード文（700）
     "body":         1.20,   # 本文テキスト（正典 1.0〜1.2）
     "table_head":   1.05,

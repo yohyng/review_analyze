@@ -68,15 +68,18 @@ def test_body_area_uses_canonical_insets():
 
 
 def test_slide_header_follows_design_tokens():
-    """帯 6.3cqw ／ タイル 6.3cqw 正方・2.7cqw/800 ／ タイトル 2.3cqw/800。"""
+    """帯 6.3cqw ／ タイル 6.3cqw 正方 ／ 番号 3.0cqw ／ タイトル 2.9cqw（20261127版）。"""
     h = slides.slide_header("1", "施設・基本情報", "分析期間：2023/4〜2024/3")
     assert T.NAVY in h and T.ACCENT in h
     assert "施設・基本情報" in h and "分析期間：2023/4〜2024/3" in h
     assert "height:6.3cqw" in h
     assert "width:6.3cqw" in h
-    assert "font-size:2.7cqw" in h and "font-size:2.3cqw" in h
-    # 補足は 600。級数は正典の 1.05 より一段上げてある（実データで読めないため）
-    assert f'font-size:{T.FS["slide_meta"]}cqw;font-weight:600' in h
+    assert "font-size:3.00cqw" in h and "font-size:2.90cqw" in h
+    # 補足は 700。20261127版で 1.4cqw に上げた（離れて見ても読めるように）
+    assert f'font-size:{T.FS["slide_meta"]}cqw;font-weight:700' in h
+    # タイトルは中央寄せ（扉ページだけ center=False で左寄せ）
+    assert "text-align:center" in h
+    assert "text-align:left" in slides.slide_header("!", "免責", center=False)
     assert T.FS["slide_meta"] >= 1.05
     assert "align-items:stretch" in h
 
@@ -104,11 +107,13 @@ def test_panel_head_is_centered_without_icon_or_note():
 
 
 def test_footer_is_pinned_and_two_toned():
-    """Voice=アクセント／BAUM=ネイビーの2色・1.5cqw/800、上罫は内部罫線色。"""
+    """Voice=アクセント／BAUM=ネイビーの2色・1.8cqw/800、上罫は内部罫線色。"""
     f = slides.footer("※注記")
     assert f'color:{T.ACCENT};">Voice' in f
     assert f'color:{T.NAVY};">BAUM' in f
-    assert "font-size:1.5cqw;font-weight:800" in f
+    assert "font-size:1.8cqw;font-weight:800" in f
+    # 標語は全ページに出す（20261127版）
+    assert "顧客の声を、戦略と成長へ。" in f
     assert f"border-top:1px solid {T.LINE}" in f
     assert "position:absolute" in f and "bottom:1.1cqw" in f
     assert "※注記" in f
@@ -156,15 +161,16 @@ def test_slide1_has_all_four_panels(tmp_path):
     for t in ("施設プロフィール", "口コミサマリー", "口コミ数の推移",
               "比較対象施設（同カテゴリの類似施設）"):
         assert t in html, t
-    for label in ("住所", "開業日", "延床", "マーケットカテゴリ"):
+    # 「住所」は 20261127版で「所在地」に改めた
+    for label in ("所在地", "開業日", "延床", "マーケットカテゴリ"):
         assert label in html, label
     for val in ("東京都○○区", "2015年4月", "28,500㎡", "ファミリー向け商業施設"):
         assert val in html, val
-    assert "総口コミ数" in html and "総合評価" in html
+    assert "総口コミ数" in html and "総合スコア" in html
     assert "Voice" in html
     # PDF の「※数値はサンプルです」はモックの文言。実データなので出さない
     assert "※数値はサンプルです" not in html
-    assert "実測値" in html
+    assert "集計値" in html
 
 
 def test_slide1_shows_review_count_and_score(tmp_path):
@@ -177,8 +183,10 @@ def test_slide1_shows_review_count_and_score(tmp_path):
     html = slides.slide1_facility_info(b)
     assert f'{b["n_reviews"]:,}' in html
     assert "総合スコア" in html
-    assert "/ 100" in html
-    assert "50 が中立" in html
+    # 分母と中立点は残す。20261127版では「50 が中立」の文を、
+    # 0・50・100 の目盛りと「ネガティブ／中立／ポジティブ」の帯に置き換えた。
+    assert "/100" in html
+    assert "中立" in html and ">50<" in html
 
 
 def test_summary_shows_rank_when_available():
@@ -218,13 +226,16 @@ def test_slide1_survives_missing_optional_data(tmp_path):
     assert "比較対象施設が選択されていません" in html
 
 
-def test_slide1_trend_marks_growth_or_decline(tmp_path):
+def test_slide1_trend_has_a_legend_instead_of_a_badge(tmp_path):
+    """「継続的に増加傾向」の吹き出しは 20261127版で外し、凡例だけにした。
+
+    累積なので線は必ず右上がりで、吹き出しが言っていることは線を見れば分かる。
+    """
     b = _bundle(tmp_path)
     b["review_trend"] = [("2023-04", 10), ("2023-08", 60), ("2024-01", 180)]
-    assert "継続的に" in slides.slide1_facility_info(b)
-
-    b["review_trend"] = [("2023-04", 180), ("2023-08", 100), ("2024-01", 40)]
-    assert "減少傾向" in slides.slide1_facility_info(b)
+    html = slides.slide1_facility_info(b)
+    assert "累積口コミ件数" in html
+    assert "継続的に" not in html
 
 
 def test_slide1_edge_x_labels_stay_inside_canvas(tmp_path):
@@ -634,7 +645,9 @@ def test_slide4_renders_chart_and_cards(tmp_path):
     assert "時間軸分析" in html
     assert "ポジティブ要因とネガティブ要因の推移" in html
     assert "主な変化点と評価変動要因" in html
-    assert "ポジティブ要因スコア（+）" in html and "ネガティブ要因スコア（−）" in html
+    # 凡例は「要因」の後で改行する（20261127版。語の途中で折れないように）
+    assert "ポジティブ要因<br>スコア（+）" in html
+    assert "ネガティブ要因<br>スコア（−）" in html
     assert "差分（ポジ − ネガ）" in html
     assert "※スコアは5点満点を−1〜+1のスケールに変換して集計" in html
     assert "影響：-3.00pt" in html
@@ -1658,7 +1671,7 @@ def test_bullet_markdown_bold_is_rendered_safely():
 # --------------------------------------------------------------------------- #
 def _labels(html: str) -> list:
     import re
-    return re.findall(r'width:11\.6cqw[^>]*>([^<]+)<', html)
+    return re.findall(r'width:11\.2cqw[^>]*>([^<]+)<', html)
 
 
 def test_empty_profile_rows_are_dropped():
@@ -1666,7 +1679,8 @@ def test_empty_profile_rows_are_dropped():
     out = slides._profile_rows({
         "avg_rating": 4.2, "address": "東京都港区",
         "open_year": None, "floor_area": "", "category": "物販店"})
-    assert _labels(out) == ["施設星評価", "住所", "マーケットカテゴリ"]
+    # 並びは 20261127版（星 → カテゴリ → 所在地）
+    assert _labels(out) == ["施設星評価", "マーケットカテゴリ", "所在地"]
     assert "開業日" not in out and "延床" not in out
 
 
@@ -1674,7 +1688,7 @@ def test_all_rows_shown_when_present():
     out = slides._profile_rows({
         "avg_rating": 4.2, "address": "東京都港区", "open_year": "2016",
         "floor_area": "12,000㎡", "category": "物販店"})
-    assert _labels(out) == ["施設星評価", "住所", "開業日", "延床", "マーケットカテゴリ"]
+    assert _labels(out) == ["施設星評価", "マーケットカテゴリ", "所在地", "開業日", "延床"]
 
 
 def test_star_uses_the_collected_average():
@@ -1692,7 +1706,7 @@ def test_star_row_is_dropped_without_a_rating():
     out = slides._profile_rows({
         "avg_rating": None, "address": "東京都港区", "category": "物販店"})
     assert "施設星評価" not in out
-    assert _labels(out) == ["住所", "マーケットカテゴリ"]
+    assert _labels(out) == ["マーケットカテゴリ", "所在地"]
 
 
 def test_profile_with_nothing_says_so():

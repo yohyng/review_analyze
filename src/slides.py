@@ -70,40 +70,72 @@ def _outline_tag(text: str) -> str:
 
 
 def slide_header(num: str, title: str, meta: str = "", sub_title: str = "",
-                 right: str = "") -> str:
-    """紺帯のヘッダー。左端にピンクの正方形タイル、右端に補足。
+                 right: str = "", *, center: bool = True,
+                 tile_w: float | None = None) -> str:
+    """紺帯のヘッダー。左端にピンクのタイル、中央にタイトル、右端に補足。
 
-    寸法は README §2：帯 6.3cqw ／ タイル 6.3cqw 正方・数字 2.7cqw/800 ／
-    タイトル 2.3cqw/800 ／ 右の補足 1.05cqw/600。
+    2026-11-30 に利用部門の仕上げ版（20261127版）に合わせた:
+      - タイトルは**タイルと右の補足に挟まれた範囲の中央**に置く
+      - タイトル 2.9cqw / 補足 1.4cqw に上げた（離れて見ても読める）
+      - 免責・評価軸一覧のような扉ページは center=False で左寄せ
+      - 「APPENDIX」のように長いタイル文字は tile_w で幅を広げる
     """
+    tw = tile_w or T.TILE_W
     right_html = right or (
-        f'<span style="color:#fff;font-size:{T.FS["slide_meta"]}cqw;font-weight:600;'
+        f'<span style="color:#fff;font-size:{T.FS["slide_meta"]}cqw;font-weight:700;'
         f'white-space:nowrap;">{escape(meta)}</span>'
         if meta else "<span></span>"
     )
     sub_html = (
-        f'<span style="font-size:{T.FS["slide_title"] * 0.62:.2f}cqw;font-weight:700;">'
+        f'<span style="font-size:{T.FS["slide_title"] * 0.55:.2f}cqw;font-weight:700;">'
         f'（{escape(sub_title)}）</span>'
         if sub_title else ""
     )
+    num_fs = T.FS["slide_num"] if len(num) <= 2 else T.FS["slide_num"] * 0.6
+    title_fs = T.FS["slide_title"] if center else T.FS["slide_title"] * 0.86
     return (
         f'<div style="display:flex;align-items:stretch;height:{T.HEADER_H}cqw;'
         f'background:{T.NAVY};">'
-        f'<div style="width:{T.TILE_W}cqw;flex:none;background:{T.ACCENT};'
+        f'<div style="width:{tw}cqw;flex:none;background:{T.ACCENT};'
         'display:flex;align-items:center;justify-content:center;color:#fff;'
-        f'font-size:{T.FS["slide_num"]}cqw;font-weight:800;">{escape(num)}</div>'
-        '<div style="flex:1;display:flex;align-items:center;'
-        'justify-content:space-between;gap:1.4cqw;padding:0 2cqw;min-width:0;">'
-        f'<span style="color:#fff;font-size:{T.FS["slide_title"]}cqw;font-weight:800;'
-        'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+        f'font-size:{num_fs:.2f}cqw;font-weight:800;letter-spacing:.02em;">'
+        f'{escape(num)}</div>'
+        '<div style="flex:1;display:flex;align-items:center;gap:1.4cqw;'
+        'padding:0 2cqw;min-width:0;">'
+        f'<span style="flex:1;min-width:0;color:#fff;font-size:{title_fs:.2f}cqw;'
+        f'font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
+        f'text-align:{"center" if center else "left"};letter-spacing:.02em;">'
         f'{escape(title)}{sub_html}</span>'
-        f'{right_html}</div></div>'
+        f'<span style="flex:none;min-width:{25.4 if center else 0}cqw;'
+        f'text-align:right;">{right_html}</span></div></div>'
     )
+
+
+def _hdr(b: dict, key: str, num: str, title: str, meta: str = "",
+         sub_title: str = "", **kw) -> str:
+    """ページ見出し。**デッキごとの上書き**を受ける。
+
+    b["deck_titles"][key] = {"num": .., "title": .., "sub": ..} があれば
+    それを使う（20261127版は「指定競合との比較 1（全体評価）」のように
+    ページ名を変えている）。b["deck_meta_period_only"] が真なら、右の補足を
+    「分析期間：…」だけにする。上書きが無ければアプリの既定のまま。
+    """
+    o = (b.get("deck_titles") or {}).get(key) or {}
+    num = o.get("num", num)
+    title = o.get("title", title)
+    sub_title = o.get("sub", sub_title)
+    if b.get("deck_meta_period_only"):
+        period = b.get("period_label_scope") or b.get("period_label") or ""
+        # 20261127版の表記「分析期間： 2023/11 〜 2026/11」
+        meta = (f"分析期間： {period.replace('〜', ' 〜 ')}" if period else meta)
+    if "tile_w" in o:
+        kw["tile_w"] = o["tile_w"]
+    return slide_header(num, title, meta, sub_title, **kw)
 
 
 def panel(title: str, body: str, *, icon: str = "", note: str = "",
           style: str = "flex:1", pad: str = "1cqw", gap: str = "0",
-          head_size: float | None = None) -> str:
+          head_size: float | None = None, align: str = "") -> str:
     """紺の見出し帯＋白い本文のカード。
 
     見出しは README §2 の「高さ約3cqw・1.35cqw/700・背景 #17224B・白・中央寄せ」。
@@ -118,7 +150,7 @@ def panel(title: str, body: str, *, icon: str = "", note: str = "",
     )
     head_layout = (
         "display:flex;align-items:center;gap:.7cqw;"
-        if (icon_html or note_html) else "text-align:center;"
+        if (icon_html or note_html or align == "left") else "text-align:center;"
     )
     return (
         f'<div style="{style};min-width:0;display:flex;flex-direction:column;'
@@ -133,10 +165,19 @@ def panel(title: str, body: str, *, icon: str = "", note: str = "",
     )
 
 
-def footer(note: str = "", tagline: str = "") -> str:
-    """Voice(#E8386A) BAUM(#17224B) のワードマーク＋右に注記。
+# 全ページの下に出す標語（20261127版）。
+TAGLINE = "顧客の声を、戦略と成長へ。"
 
-    README §2：`1.5cqw/800`、上罫 `1px #EDEFF3`。スライド下端 1.1cqw に絶対配置。
+
+def _note(b: dict, key: str, default: str) -> str:
+    """フッター注記。b["deck_notes"][key] があればそちらを使う。"""
+    return (b.get("deck_notes") or {}).get(key, default)
+
+
+def footer(note: str = "", tagline: str = TAGLINE) -> str:
+    """Voice(#E8386A) BAUM(#17224B) のワードマーク＋標語＋注記。
+
+    20261127版に合わせ、標語は全ページに出し、注記は残りの幅の中央に置く。
     """
     tag = (
         f'<span style="font-size:{T.FS["note"]}cqw;color:{T.INK_FAINT};'
@@ -146,14 +187,12 @@ def footer(note: str = "", tagline: str = "") -> str:
     return (
         f'<div style="position:absolute;left:{T.BODY_X}cqw;right:{T.BODY_X}cqw;'
         f'bottom:{T.FOOTER_BOTTOM}cqw;display:flex;align-items:center;'
-        f'justify-content:space-between;gap:1cqw;border-top:1px solid {T.LINE};'
-        'padding-top:.9cqw;">'
-        '<span style="display:flex;align-items:baseline;gap:1cqw;min-width:0;">'
-        f'<span style="font-size:{T.FS["footer_mark"]}cqw;font-weight:800;'
+        f'gap:2.4cqw;border-top:1px solid {T.LINE};padding-top:.9cqw;">'
+        f'<span style="flex:none;font-size:{T.FS["footer_mark"]}cqw;font-weight:800;'
         f'white-space:nowrap;"><span style="color:{T.ACCENT};">Voice</span> '
-        f'<span style="color:{T.NAVY};">BAUM</span></span>{tag}</span>'
-        f'<span style="font-size:{T.FS["note"]}cqw;color:{T.INK_FAINT};'
-        f'text-align:right;">{escape(note)}</span></div>'
+        f'<span style="color:{T.NAVY};">BAUM</span></span>{tag}'
+        f'<span style="flex:1;min-width:0;font-size:{T.FS["note"]}cqw;'
+        f'color:{T.INK_FAINT};text-align:center;">{escape(note)}</span></div>'
     )
 
 
@@ -677,12 +716,24 @@ def _profile_rows(b: dict) -> str:
             f'<span style="font-weight:800;font-variant-numeric:tabular-nums;">'
             f'{float(g):.1f}</span>'
             f'<span style="margin-left:.5cqw;">{_stars(g, size=1.25)}</span>')
+    # 並びと印は 20261127版に合わせた（施設名 → 星 → カテゴリ → 所在地）。
+    addr = b.get("address")
+    addr_html = ""
+    if addr and str(addr).strip():
+        lines = [x for x in str(addr).split("\n") if x.strip()]
+        addr_html = "".join(
+            f'<div style="font-size:{1.15 if k < len(lines) - 1 or len(lines) == 1 else .9}cqw;'
+            f'{"color:" + T.INK_MUTE + ";font-weight:400;" if k == len(lines) - 1 and len(lines) > 2 else ""}'
+            f'line-height:1.35;">{escape(x)}</div>'
+            for k, x in enumerate(lines))
+        addr_html = f'<div style="display:flex;flex-direction:column;">{addr_html}</div>'
     rows = [
+        ("◆", "施設名", b.get("target"), False),
         ("★", "施設星評価", star, True),
-        ("◉", "住所", b.get("address"), False),
+        ("▣", "マーケットカテゴリ", b.get("category"), False),
+        ("◆", "所在地", addr_html, True),
         ("▤", "開業日", b.get("open_year"), False),
         ("▥", "延床", b.get("floor_area"), False),
-        ("◍", "マーケットカテゴリ", b.get("category"), False),
     ]
     # 値が無い行は落とす。星評価だけは値があれば必ず残す。
     rows = [r for r in rows if r[2] and str(r[2]).strip() and str(r[2]) != "—"]
@@ -694,15 +745,16 @@ def _profile_rows(b: dict) -> str:
     for i, (icon, label, val, is_html) in enumerate(rows):
         v = val
         border = (f"border-bottom:1px solid {T.LINE};" if i < len(rows) - 1 else "")
+        multi = label == "所在地"
         out += (
-            f'<div style="flex:none;display:flex;align-items:center;gap:.8cqw;'
-            f'padding:.95cqw 1cqw;{border}">'
-            f'<span style="color:{T.ACCENT};font-size:1.32cqw;flex:none;">{icon}</span>'
-            f'<span style="font-size:1.32cqw;color:{T.INK_SUB};width:11.6cqw;'
+            f'<div style="flex:none;display:flex;align-items:{"flex-start" if multi else "center"};'
+            f'gap:.8cqw;padding:.85cqw 1cqw;{border}">'
+            f'<span style="color:{T.ACCENT};font-size:1.2cqw;flex:none;">{icon}</span>'
+            f'<span style="font-size:1.15cqw;color:{T.INK_SUB};width:11.2cqw;'
             f'flex:none;white-space:nowrap;">{escape(label)}</span>'
-            f'<span style="font-size:1.37cqw;color:{T.INK};font-weight:600;'
-            'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;'
-            'display:flex;align-items:center;">'
+            f'<span style="font-size:1.3cqw;color:{T.INK};font-weight:700;'
+            + ('' if multi else 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;')
+            + 'display:flex;align-items:center;min-width:0;">'
             + (str(v) if is_html else escape(str(v))) + '</span></div>'
         )
     return (
@@ -712,64 +764,80 @@ def _profile_rows(b: dict) -> str:
 
 
 def _review_summary_body(b: dict) -> str:
+    """口コミサマリー（20261127版）。2行2列:
+
+        総口コミ数   │ 総合スコア
+        判定使用件数 │ 順位 ＋ 0〜100 の目盛り（50＝中立）
+
+    「/100」だけを出すと 53.2 が低い点数に読まれるので、目盛りを必ず添える。
+    """
     n_rev = b.get("n_reviews") or 0
-    avg = b.get("avg_rating")
-    avg_txt = f"{avg:.1f}" if avg is not None else "—"
-    half = (
-        'display:flex;flex-direction:column;align-items:center;gap:.6cqw;'
-    )
-    return (
-        '<div style="flex:1;display:flex;align-items:center;'
-        'justify-content:space-around;padding:1cqw;">'
-        # 総口コミ数
-        f'<div style="{half}">'
-        f'<span style="font-size:1.37cqw;color:{T.INK_SUB};font-weight:600;">'
-        '総口コミ数</span>'
-        '<span style="display:flex;align-items:baseline;gap:.2cqw;">'
-        f'<span style="font-size:{T.FS["big_number"]}cqw;font-weight:800;'
-        f'color:{T.ACCENT};line-height:1;">{n_rev:,}</span>'
-        f'<span style="font-size:1.3cqw;color:{T.INK_MUTE};font-weight:600;">件</span>'
-        '</span>'
-        # 口コミ＝声、なので丸ではなく吹き出しの形にする
-        '<span style="position:relative;display:inline-flex;width:4.4cqw;'
-        f'height:3.2cqw;border-radius:1.1cqw;background:{T.ACCENT_SOFT};'
-        f'align-items:center;justify-content:center;color:{T.ACCENT};'
-        'font-size:1.4cqw;line-height:1;margin-top:.2cqw;">•••'
-        '<span style="position:absolute;left:1.1cqw;bottom:-.52cqw;width:0;height:0;'
-        'border-left:.5cqw solid transparent;border-right:.5cqw solid transparent;'
-        f'border-top:.55cqw solid {T.ACCENT_SOFT};"></span></span></div>'
-        # 総合スコア（口コミをスコア化したもの）
-        #   星評価は施設プロフィール側に出すので、ここは**スコアだけ**にする。
-        #   0〜100 で 50 が中立。較正後の値なので、同カテゴリ内での相対位置を示す。
-        #   「何点満点か」が読み手に分からない、という指摘があったため
-        #   分母と中立点を必ず併記する（2026-11-15 デッキ）。
-        + _overall_score_block(b, half)
-        + '</div>'
-    )
-
-
-def _overall_score_block(b: dict, half: str) -> str:
+    usable = (b.get("reliability") or {}).get("usable")
     v = b.get("overall_sentiment")
     rank, total = b.get("rank"), b.get("total_fac")
-    if v is None:
-        return (f'<div style="{half}">'
-                f'<span style="font-size:1.37cqw;color:{T.INK_SUB};font-weight:600;">'
-                '総合スコア</span>'
-                f'<span style="font-size:1.6cqw;color:{T.SUB};">未算出</span></div>')
-    pos = (f'{rank} / {total} 施設' if rank and total else "")
+
+    def cell(label, big, unit, foot=""):
+        return (
+            '<div style="flex:1;display:flex;flex-direction:column;align-items:center;'
+            'justify-content:center;gap:.15cqw;min-height:0;">'
+            f'<span style="font-size:1.12cqw;color:{T.INK};font-weight:700;">{label}</span>'
+            f'<span style="font-size:{T.FS["big_number"] * .82:.2f}cqw;font-weight:800;'
+            f'color:{T.ACCENT};line-height:1.05;">{big}</span>'
+            f'<span style="font-size:.95cqw;color:{T.INK_MUTE};">{unit}</span>'
+            + (f'<span style="font-size:.78cqw;color:{T.INK_FAINT};">{foot}</span>'
+               if foot else "")
+            + '</div>'
+        )
+
+    def small(label, big, unit, foot=""):
+        return (
+            '<div style="flex:1;display:flex;flex-direction:column;align-items:center;'
+            'justify-content:center;gap:.1cqw;min-height:0;">'
+            f'<span style="font-size:.98cqw;color:{T.INK_SUB};font-weight:700;">{label}</span>'
+            f'<span style="font-size:1.75cqw;font-weight:800;color:{T.NAVY};line-height:1.1;">'
+            f'{big}<span style="font-size:1.1cqw;margin-left:.15cqw;">{unit}</span></span>'
+            + (f'<span style="font-size:.78cqw;color:{T.INK_FAINT};">{foot}</span>'
+               if foot else "")
+            + '</div>'
+        )
+
+    gauge = ""
+    if v is not None:
+        pos = max(0.0, min(100.0, float(v)))
+        gauge = (
+            '<div style="flex:1;display:flex;flex-direction:column;align-items:center;'
+            'justify-content:center;gap:.35cqw;min-height:0;">'
+            + (f'<span style="font-size:.98cqw;color:{T.INK};font-weight:700;">'
+               f'{rank} / {total} 施設</span>' if rank and total else "")
+            + '<div style="position:relative;width:11cqw;height:.55cqw;'
+            'border-radius:.3cqw;background:linear-gradient(90deg,'
+            f'{T.BLUE},#FFFFFF 50%,{T.ACCENT});'
+            f'border:1px solid {T.CARD_LINE};">'
+            f'<div style="position:absolute;left:{pos:.1f}%;top:-.55cqw;'
+            'transform:translateX(-50%);width:0;height:0;'
+            'border-left:.35cqw solid transparent;border-right:.35cqw solid transparent;'
+            f'border-top:.45cqw solid {T.ACCENT};"></div></div>'
+            '<div style="width:11cqw;display:flex;justify-content:space-between;'
+            f'font-size:.78cqw;color:{T.INK_MUTE};">'
+            '<span>0</span><span>50</span><span>100</span></div>'
+            '<div style="width:12.4cqw;display:flex;justify-content:space-between;'
+            'font-size:.78cqw;">'
+            f'<span style="color:{T.BLUE};">ネガティブ</span>'
+            f'<span style="color:{T.INK_MUTE};">中立</span>'
+            f'<span style="color:{T.ACCENT};">ポジティブ</span></div></div>'
+        )
+
+    left = (cell("総口コミ数", f"{n_rev:,}", "件")
+            + (small("判定使用件数", f"{usable:,}", "件", "※既存分析の判定対象数")
+               if usable else ""))
+    right = (cell("総合スコア", f"{v:.1f}", "/100") + gauge if v is not None else
+             cell("総合スコア", "—", "未算出"))
     return (
-        f'<div style="{half}">'
-        f'<span style="font-size:1.37cqw;color:{T.INK_SUB};font-weight:600;">'
-        '総合スコア</span>'
-        '<span style="display:flex;align-items:baseline;gap:.3cqw;">'
-        f'<span style="font-size:{T.FS["big_number"]}cqw;font-weight:800;'
-        f'color:{T.ACCENT};line-height:1;">{v:.1f}</span>'
-        f'<span style="font-size:1.3cqw;color:{T.INK_MUTE};font-weight:600;">'
-        '/ 100</span></span>'
-        f'<span style="font-size:1.08cqw;color:{T.INK_MUTE};">50 が中立</span>'
-        + (f'<span style="font-size:1.15cqw;color:{T.INK};font-weight:700;">'
-           f'{pos}</span>' if pos else "")
-        + '</div>'
+        '<div style="flex:1;display:flex;padding:1cqw .6cqw;min-height:0;">'
+        f'<div style="flex:1;display:flex;flex-direction:column;gap:.6cqw;'
+        f'border-right:1px solid {T.LINE};">{left}</div>'
+        f'<div style="flex:1;display:flex;flex-direction:column;gap:.6cqw;">{right}</div>'
+        '</div>'
     )
 
 
@@ -820,18 +888,14 @@ def _trend_body(trend: list) -> str:
             f'font-size:1.04cqw;color:{T.INK_SUB};white-space:nowrap;">'
             f'{escape(pts[i][0].replace("-", "/"))}</div>'
         )
-    growth = vals[-1] > vals[0]
-    # 累計なので折れ線は必ず右上がり。左上は必ず空くので、そこへ置けば
-    # データに関係なく線とかぶらない（右上に置くと終端の点に必ず重なる）。
-    badge = (
-        f'<div style="position:absolute;left:.4cqw;top:2%;'
-        f'background:{T.ACCENT_SOFT};color:{T.ACCENT};'
-        'border-radius:1.4cqw;padding:.45cqw 1cqw;text-align:center;'
-        'font-size:1.04cqw;font-weight:800;line-height:1.3;white-space:nowrap;">'
-        f'{"継続的に増加傾向" if growth else "横ばい〜減少傾向"}</div>'
-    )
+    # 20261127版は「継続的に増加傾向」の吹き出しを外し、右上に凡例だけ置く。
+    badge = ""
     return (
-        f'<div style="flex:none;font-size:0.95cqw;color:{T.INK_SUB};">（件）</div>'
+        f'<div style="flex:none;display:flex;justify-content:space-between;'
+        f'font-size:0.95cqw;color:{T.INK_SUB};"><span>（件）</span>'
+        f'<span style="display:flex;align-items:center;gap:.4cqw;">'
+        f'<span style="width:1.4cqw;height:2px;background:{T.ACCENT};"></span>'
+        '累積口コミ件数</span></div>'
         '<div style="flex:1;position:relative;min-height:0;margin-left:3.6cqw;'
         'margin-top:.2cqw;">'
         f'{ylabs}'
@@ -874,6 +938,11 @@ def _peer_cards_body(b: dict) -> str:
 def _lead_text(slide: str, b: dict) -> str:
     from . import topic_score  # noqa: PLC0415
 
+    # デッキごとの上書き（20261127版で利用部門が言い回しを直した箇所）
+    over = (b.get("deck_leads") or {}).get(slide)
+    if over is not None:
+        return over
+
     n_peer = len(b.get("peer_names") or [])
     n_axis = len(topic_score.DRIVER_TOPICS)
     n_space = len(topic_score.SPACE_TOPICS)
@@ -914,6 +983,9 @@ def _lead_text(slide: str, b: dict) -> str:
         "slide9_data_quality":
             "全ページの判断の前提となる口コミデータの範囲、"
             "集計値および評価方法の違いを示します。",
+        "slide_appendix_data":
+            "全ページの判断の前提となる口コミデータの範囲、"
+            "集計値および評価方法の違いを示します。",
         "slide8_vision":
             "前頁の施策仮説を束ね、施設の価値をどの方向に伸ばすかを"
             "3つの未来像として提示します。",
@@ -950,9 +1022,9 @@ def slide1_facility_info(b: dict) -> str:
         pad="1.2cqw", gap="1cqw",
     )
     summary = panel("口コミサマリー", _review_summary_body(b),
-                    icon="◗", style="width:24cqw;flex:none", pad="0")
+                    style="flex:1", pad="0", align="left")
     trend = panel("口コミ数の推移", _trend_body(b.get("review_trend") or []),
-                  icon="◪", style="flex:1", pad=".9cqw 1.2cqw")
+                  style="flex:1", pad=".9cqw 1.2cqw", align="left")
     n_peers = len(b.get("peer_display") or [])
     peers = panel(
         "比較対象施設（同カテゴリの類似施設）",
@@ -974,12 +1046,12 @@ def slide1_facility_info(b: dict) -> str:
         top=T.BODY_TOP_TIGHT, column=True, gap=.9,
     )
     # Google Places のコンテンツ（写真・住所）を出したときは帰属表示が必須。
-    note = "※口コミ数・総合評価は収集した口コミの実測値です"
+    note = "※口コミ数・星評価は収集した口コミの集計値です。"
     if b.get("photo_attribution"):
         note += f"／{b['photo_attribution']}"
     if b.get("address_from_google"):
         note += "／住所: Google"
-    return canvas(slide_header("1", "施設・基本情報", meta), body, footer(note))
+    return canvas(_hdr(b, "slide1_facility_info", "1", "施設・基本情報", meta), body, footer(_note(b, "slide1_facility_info", note)))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1373,13 +1445,13 @@ def slide2_market_position(b: dict) -> str:
     # タイトルはデッキに合わせて固定（2026-11-26）。比較範囲は見出しに添える
     # ——「市場内」と書いたまま選択競合と比べていると読み違える。
     return canvas(
-        slide_header("2", "市場内ポジション",
-                     "　".join(x for x in (f"比較範囲：{scope}", meta) if x)),
+        _hdr(b, "slide2_market_position", "2", "市場内ポジション",
+             "　".join(x for x in (f"比較範囲：{scope}", meta) if x)),
         body_area(lead("slide2_market_position", b)
                   + '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
                   + f'{left}{right}</div>',
                   top=T.BODY_TOP_TIGHT, column=True, gap=.9),
-        footer(score_note(b)),
+        footer(_note(b, "slide2_market_position", score_note(b))),
     )
 
 
@@ -1966,8 +2038,8 @@ def _compare_header(b: dict, detail: bool) -> str:
     meta = f"分析対象：{n_fac}施設"
     if period:
         meta += f"　分析期間：{period}"
-    return slide_header("3", "指定競合との比較", meta,
-                        sub_title="詳細" if detail else "")
+    return _hdr(b, "slide3_competitor_detail" if detail else "slide3_competitor_compare",
+                "3", "指定競合との比較", meta, sub_title="詳細" if detail else "")
 
 
 def _ai_bullets(b: dict, slide: str) -> str:
@@ -1986,9 +2058,9 @@ def _ai_bullets(b: dict, slide: str) -> str:
         rows += (
             '<div style="display:flex;gap:.7cqw;align-items:flex-start;'
             'padding:.26cqw 0;">'
-            f'<span style="flex:none;width:.5cqw;height:.5cqw;border-radius:50%;'
-            f'background:{T.ACCENT};margin-top:.52cqw;"></span>'
-            f'<span style="flex:1;min-width:0;font-size:1.04cqw;line-height:1.55;'
+            f'<span style="flex:none;width:.72cqw;height:.72cqw;border-radius:50%;'
+            f'background:{T.INK};margin-top:.48cqw;"></span>'
+            f'<span style="flex:1;min-width:0;font-size:1.12cqw;line-height:1.55;'
             f'color:{T.INK};">{_md_bold(str(it))}</span></div>'
         )
     return rows
@@ -2029,6 +2101,97 @@ def _compare_bottom(b: dict, win, lose) -> str:
             + '</div>')
 
 
+def _position_range_chart(b: dict, topics: list[str]) -> str:
+    """「競合施設における自施設の位置」（20261127版）。
+
+    指標1行ごとに、競合の最小〜最大を灰色の帯、競合平均を縦の目盛り、
+    自施設を赤い点で描く。折れ線と違い、**自施設が競合の幅のどこにいるか**
+    が行ごとに読める。行の並びは右のヒートマップと同じ（自施設の高い順）。
+    """
+    cols = compare_columns(b)
+    if not cols:
+        return ""
+    mine = cols[0][2]
+    peers = [c[2] for c in cols[1:] if not c[0].endswith("平均")]
+    topics = sorted(topics, key=lambda t: -(mine.get(t) or 0))
+    rows = []
+    for t in topics:
+        me = mine.get(t)
+        vals = [p_[t] for p_ in peers if p_.get(t) is not None]
+        if me is None or not vals:
+            continue
+        rows.append((t, me / 20, min(vals) / 20, max(vals) / 20,
+                     sum(vals) / len(vals) / 20))
+    if not rows:
+        return ""
+    lo = min(min(r[1], r[2]) for r in rows)
+    hi = max(max(r[1], r[3]) for r in rows)
+    # 描く範囲はデータの幅に少し余白を足しただけにする。0.5 刻みへ外側に
+    # 丸めると 2.0〜3.5 のように空白が大きくなり、点が片側に寄る。
+    # 目盛りは範囲内にある 0.5 刻みの値だけを打つ（2.5 / 3.0 / 3.5）。
+    import math
+    pad = max((hi - lo) * 0.05, 0.03)
+    a_lo, a_hi = lo - pad, hi + pad
+    if a_hi - a_lo < 0.5:
+        mid = (a_lo + a_hi) / 2
+        a_lo, a_hi = mid - .25, mid + .25
+    span = a_hi - a_lo
+
+    def x(v):
+        return (v - a_lo) / span * 100
+
+    n = len(rows)
+    body = ""
+    for i, (t, me, mn, mx, av) in enumerate(rows):
+        top = (i + .5) / n * 100
+        body += (
+            f'<div style="position:absolute;left:0;right:0;top:{top:.2f}%;'
+            'transform:translateY(-50%);display:flex;align-items:center;">'
+            f'<div style="flex:none;width:9.2cqw;padding-right:.6cqw;text-align:right;'
+            f'font-size:.74cqw;color:{T.INK_SUB};white-space:nowrap;overflow:hidden;'
+            f'text-overflow:ellipsis;">{escape(t)}</div>'
+            '<div style="flex:1;position:relative;height:1cqw;">'
+            f'<div style="position:absolute;top:50%;left:{x(mn):.2f}%;'
+            f'width:{max(x(mx) - x(mn), .4):.2f}%;height:.42cqw;transform:translateY(-50%);'
+            f'border-radius:.2cqw;background:{T.RANGE_BAR};"></div>'
+            f'<div style="position:absolute;top:50%;left:{x(av):.2f}%;'
+            f'width:2px;height:.9cqw;transform:translate(-50%,-50%);background:{T.RANGE_TICK};"></div>'
+            f'<div style="position:absolute;top:50%;left:{x(me):.2f}%;'
+            'width:.72cqw;height:.72cqw;border-radius:50%;transform:translate(-50%,-50%);'
+            f'background:{T.ACCENT};box-shadow:0 0 0 1.5px #fff;"></div>'
+            '</div></div>'
+        )
+    grid = ""
+    ticks = ""
+    v = math.ceil(a_lo * 2) / 2
+    while v <= a_hi + 1e-9:
+        grid += (f'<div style="position:absolute;top:0;bottom:0;left:{x(v):.2f}%;'
+                 f'width:1px;background:{T.LINE};"></div>')
+        ticks += (f'<div style="position:absolute;left:{x(v):.2f}%;'
+                  'transform:translateX(-50%);font-size:.74cqw;'
+                  f'color:{T.INK_MUTE};">{v:.1f}</div>')
+        v += 0.5
+    legend = (
+        f'<div style="flex:none;display:flex;gap:1.2cqw;align-items:center;'
+        f'font-size:.74cqw;color:{T.INK_SUB};margin-top:.5cqw;">'
+        f'<span style="display:flex;align-items:center;gap:.3cqw;">'
+        f'<span style="width:.6cqw;height:.6cqw;border-radius:50%;background:{T.ACCENT};"></span>自施設</span>'
+        '<span style="display:flex;align-items:center;gap:.3cqw;">'
+        f'<span style="width:1.8cqw;height:.4cqw;border-radius:.2cqw;background:{T.RANGE_BAR};"></span>'
+        '競合の最小〜最大値</span>'
+        '<span style="display:flex;align-items:center;gap:.3cqw;">'
+        f'<span style="width:2px;height:.8cqw;background:{T.RANGE_TICK};"></span>競合平均</span></div>'
+    )
+    return (
+        '<div style="flex:1;min-height:0;display:flex;flex-direction:column;">'
+        '<div style="flex:1;min-height:0;position:relative;">'
+        '<div style="position:absolute;top:0;bottom:0;left:9.2cqw;right:0;">'
+        f'{grid}</div>{body}</div>'
+        '<div style="flex:none;position:relative;height:1.1cqw;margin-left:9.2cqw;">'
+        f'{ticks}</div>{legend}</div>'
+    )
+
+
 def slide3_competitor_compare(b: dict) -> str:
     """SLIDE 3「指定競合との比較」。docs/design/slide_p06.png。"""
     from . import topic_score  # noqa: PLC0415
@@ -2049,16 +2212,24 @@ def slide3_competitor_compare(b: dict) -> str:
         lead("slide3_competitor_compare", b)
         +         '<div style="flex:1;display:flex;gap:1.2cqw;min-height:0;">'
         # 見出しはデッキ 5P と同じ表記（2026-11-26）。満点は脚注に書いてある。
-        + panel(f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較",
-                _compare_chart(b, topics),
-                head_size=1.3, pad=".9cqw")
-        + panel("施設別スコアヒートマップ", _compare_heatmap(b, topics),
-                style="width:50cqw;flex:none", head_size=1.3, pad="0")
+        + (panel("競合施設における自施設の位置",
+                 _position_range_chart(b, topics),
+                 head_size=1.2, pad=".9cqw", align="left")
+           if b.get("deck_compare_range") else
+           panel(f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較",
+                 _compare_chart(b, topics),
+                 head_size=1.3, pad=".9cqw"))
+        + panel(f"主要{len(topic_score.DRIVER_TOPICS)}指標の施設別比較ヒートマップ"
+                if b.get("deck_compare_range") else "施設別スコアヒートマップ",
+                _compare_heatmap(b, topics),
+                style="width:50cqw;flex:none", head_size=1.2, pad="0",
+                note="競合平均比　低 ━ 高" if b.get("deck_compare_range") else "",
+                align="left" if b.get("deck_compare_range") else "")
         + '</div>'
         + _compare_bottom(b, win, lose),
         top=T.BODY_TOP_TIGHT, column=True, gap=.9,
     )
-    return canvas(_compare_header(b, False), body, footer(score_note(b)))
+    return canvas(_compare_header(b, False), body, footer(_note(b, "slide3_competitor_compare", score_note(b))))
 
 
 def _peer_gap_rows(b: dict, peer: str, limit: int = 3) -> list[tuple]:
@@ -2099,10 +2270,10 @@ def _peer_diffs(b: dict) -> str:
         return (
             '<div style="display:flex;gap:.45cqw;align-items:flex-start;'
             'padding:.06cqw 0;">'
-            f'<span style="flex:none;width:4.2cqw;font-size:.8cqw;'
-            f'font-weight:700;color:{color};margin-top:.08cqw;">{escape(label)}'
+            f'<span style="flex:none;width:4.2cqw;font-size:.76cqw;'
+            f'font-weight:700;color:{color};margin-top:.06cqw;">{escape(label)}'
             '</span>'
-            f'<span style="flex:1;min-width:0;font-size:.8cqw;line-height:1.34;'
+            f'<span style="flex:1;min-width:0;font-size:.76cqw;line-height:1.32;'
             f'color:{T.INK};">{_md_bold(str(text))}</span></div>'
         )
 
@@ -2127,18 +2298,18 @@ def _peer_diffs(b: dict) -> str:
                 col = T.ACCENT_DEEP if d > 0 else T.BLUE
                 tbl += (
                     '<div style="display:flex;gap:.5cqw;align-items:center;'
-                    f'padding:.1cqw .5cqw;background:'
+                    f'padding:.06cqw .5cqw;background:'
                     f'{T.ACCENT_SOFT if k % 2 == 0 else "transparent"};'
                     'font-variant-numeric:tabular-nums;">'
-                    f'<span style="flex:1;min-width:0;font-size:.84cqw;'
+                    f'<span style="flex:1;min-width:0;font-size:.78cqw;'
                     f'color:{T.INK};overflow:hidden;text-overflow:ellipsis;'
                     f'white-space:nowrap;">{escape(t)}</span>'
                     f'<span style="flex:none;width:3.1cqw;text-align:right;'
-                    f'font-size:.84cqw;color:{T.INK};">{a:.2f}</span>'
+                    f'font-size:.78cqw;color:{T.INK};">{a:.2f}</span>'
                     f'<span style="flex:none;width:3.1cqw;text-align:right;'
-                    f'font-size:.84cqw;color:{T.INK_SUB};">{c:.2f}</span>'
+                    f'font-size:.78cqw;color:{T.INK_SUB};">{c:.2f}</span>'
                     f'<span style="flex:none;width:3.4cqw;text-align:right;'
-                    f'font-size:.84cqw;font-weight:800;color:{col};">'
+                    f'font-size:.78cqw;font-weight:800;color:{col};">'
                     f'{d:+.2f}</span></div>'
                 )
         out += (
@@ -2146,7 +2317,7 @@ def _peer_diffs(b: dict) -> str:
             'padding:.1cqw 0;">'
             '<div style="display:flex;gap:.6cqw;align-items:baseline;'
             'flex:none;margin-bottom:.1cqw;">'
-            f'<span style="flex:none;font-size:1.0cqw;font-weight:800;'
+            f'<span style="flex:none;font-size:.95cqw;font-weight:800;'
             f'color:{T.ACCENT};">vs {escape(name)}</span>'
             f'<span style="flex:1;min-width:0;font-size:.86cqw;'
             f'color:{T.INK_SUB};overflow:hidden;text-overflow:ellipsis;'
@@ -2228,7 +2399,7 @@ def slide3_competitor_detail(b: dict) -> str:
                   style="flex:1", head_size=1.45, pad=".6cqw 1.2cqw"),
             top=T.BODY_TOP_TIGHT, column=True, gap=.9,
         )
-        return canvas(_compare_header(b, True), body, footer(score_note(b)))
+        return canvas(_compare_header(b, True), body, footer(_note(b, "slide3_competitor_detail", score_note(b))))
 
     peers = list((b.get("peer_topic_scores") or {}))[: len(T.SERIES_PEERS)]
     body = body_area(
@@ -2237,7 +2408,7 @@ def slide3_competitor_detail(b: dict) -> str:
               style="flex:1", head_size=1.45, pad="1.2cqw")
         + _detail_right(b)
     )
-    return canvas(_compare_header(b, True), body, footer(score_note(b)))
+    return canvas(_compare_header(b, True), body, footer(_note(b, "slide3_competitor_detail", score_note(b))))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2329,9 +2500,9 @@ def _posneg_chart(series: list, points: list) -> str:
             '<div style="display:flex;align-items:center;gap:.5cqw;'
             f'font-size:0.88cqw;color:{T.INK};">'
             f'<span style="flex:none;width:1.5cqw;height:.75cqw;background:{c};'
-            'border-radius:.1cqw;"></span>' + escape(t) + '</div>'
-            for c, t in ((T.POS_BAR, "ポジティブ要因スコア（+）"),
-                         (T.NEG_BAR, "ネガティブ要因スコア（−）"))
+            'border-radius:.1cqw;"></span><span>' + escape(t).replace("&lt;br&gt;", "<br>") + '</span></div>'
+            for c, t in ((T.POS_BAR, "ポジティブ要因<br>スコア（+）"),
+                         (T.NEG_BAR, "ネガティブ要因<br>スコア（−）"))
         )
         + '<div style="display:flex;align-items:center;gap:.5cqw;'
         f'font-size:0.88cqw;color:{T.INK};">'
@@ -2399,6 +2570,39 @@ def _change_point_cards(points: list) -> str:
             + arrow.join(cards) + '</div>')
 
 
+def _timeline_points(b: dict) -> str:
+    """「この推移から言えること」を 1文＋変化点ごとの行 で組む（20261127版）。
+
+        全37か月で好評が優勢（…）。…           ← headline（太字）
+        ① 2026年1月｜評価の上昇   本文…        ← points
+        ② …
+    番号はグラフ上の ①②③ と同じ並び。無ければ空文字（従来の箇条書きに戻る）。
+    """
+    v = (b.get("slide_summaries") or {}).get("slide4_timeline") or {}
+    pts = [x for x in (v.get("points") or []) if isinstance(x, dict)]
+    if not pts:
+        return ""
+    head = str(v.get("headline") or "")
+    out = (f'<div style="flex:none;font-size:1.3cqw;font-weight:800;color:{T.INK};'
+           f'margin-bottom:.5cqw;">{escape(head)}</div>') if head else ""
+    for i, x in enumerate(pts, 1):
+        out += (
+            '<div style="flex:1;min-height:0;display:flex;align-items:center;gap:1cqw;'
+            + (f'border-top:2px solid {T.LINE};' if i > 1 else "") + '">'
+            f'<span style="flex:none;width:1.9cqw;height:1.9cqw;border-radius:50%;'
+            f'background:{T.ACCENT};color:#fff;font-size:1.1cqw;font-weight:800;'
+            'display:flex;align-items:center;justify-content:center;">'
+            f'{i}</span>'
+            f'<span style="flex:none;width:19cqw;font-size:1.25cqw;font-weight:800;'
+            f'color:{T.INK};white-space:nowrap;">{escape(str(x.get("when") or ""))}'
+            f'<span style="color:{T.INK_FAINT};font-weight:400;margin:0 .35cqw;">｜</span>'
+            f'{escape(str(x.get("label") or ""))}</span>'
+            f'<span style="flex:1;min-width:0;font-size:1.2cqw;line-height:1.45;'
+            f'color:{T.INK};">{escape(str(x.get("text") or ""))}</span></div>'
+        )
+    return out
+
+
 def slide4_timeline(b: dict) -> str:
     """SLIDE 4「時間軸分析」。docs/design/slide_p08.png。"""
     series = b.get("monthly_series") or []
@@ -2435,24 +2639,30 @@ def slide4_timeline(b: dict) -> str:
     # 変化点カードは残す（月ごとの影響量はここにしか無い）。要約が未生成の
     # ときは帯ごと出さない。**空の枠を置くと、何を待っているか分からない。**
     bullets = _ai_bullets(b, "slide4_timeline")
+    pts_html = _timeline_points(b)
+    if pts_html:
+        bullets = pts_html           # 20261127版の「1文＋変化点3行」を優先
     summary = (
         '<div style="flex:1;min-height:0;display:flex;">'
         + panel("この推移から言えること", bullets,
-                head_size=1.3, pad=".7cqw 1.4cqw")
+                head_size=1.45 if pts_html else 1.3,
+                pad=".9cqw 1.4cqw" if pts_html else ".7cqw 1.4cqw")
         + '</div>'
     ) if bullets else ""
 
     meta = f"分析期間：{period}" if period else ""
     # 要約があるときはグラフを固定高にして、残りを要約に回す。
     _ld = lead("slide4_timeline", b)
-    body = (_ld + sub + f'<div style="height:19cqw;flex:none;display:flex;">'
+    if b.get("deck_meta_period_only"):
+        sub = ""                     # 20261127版は期間をヘッダーにだけ出す
+    body = (_ld + sub + f'<div style="height:{20.5 if pts_html else 19}cqw;flex:none;display:flex;">'
             + chart_card + '</div>' + summary) if bullets else (
         _ld + sub + chart_card + cp_block)
     return canvas(
-        slide_header("4", "時間軸分析", meta),
+        _hdr(b, "slide4_timeline", "4", "時間軸分析", meta),
         body_area(body, top=T.BODY_TOP_TIGHT, column=True, gap=.9),
-        footer("※スコアは5点満点を−1〜+1のスケールに変換して集計",
-               tagline="顧客の声を、戦略と成長へ。"),
+        footer(_note(b, "slide4_timeline", "※スコアは5点満点を−1〜+1のスケールに変換して集計"),
+               tagline=TAGLINE),
     )
 
 
@@ -2746,7 +2956,7 @@ def _space_matrix(b: dict) -> str:
         out += (
             f'<div style="flex:1;min-width:0;border:1px solid {T.CARD_LINE};'
             'border-radius:.7cqw;padding:.55cqw .9cqw;display:flex;'
-            'flex-direction:column;justify-content:center;">'
+            'flex-direction:column;justify-content:flex-start;gap:.15cqw;">'
             f'<div style="flex:none;font-size:1.04cqw;font-weight:800;'
             f'color:{T.NAVY};margin-bottom:.22cqw;">{escape(col)}</div>'
             + cells + '</div>'
@@ -2854,7 +3064,7 @@ def slide0_axes(b: dict) -> str:
         + '</div>',
         top=T.BODY_TOP_TIGHT, column=True, gap=.9,
     )
-    return canvas(slide_header("i", "評価軸一覧", "評価項目と定義"), body,
+    return canvas(slide_header("i", "評価軸一覧", "評価項目と定義", center=False), body,
                   footer("※ 定義は「評価軸一覧」（2026-11-16）の文言どおり"))
 
 
@@ -2880,8 +3090,9 @@ def slide5_space_detail(b: dict) -> str:
         + "".join(
             # 施設名は省略せず2行に折る（同じ頭の名前が並ぶため）
             '<div style="flex:1;min-width:0;padding:.35cqw .1cqw;'
-            'text-align:center;white-space:normal;line-height:1.2;'
-            f'font-size:.9cqw;'
+            'text-align:center;white-space:nowrap;overflow:hidden;'
+            'text-overflow:ellipsis;line-height:1.2;'
+            f'font-size:1.05cqw;font-weight:700;'
             f'color:{T.ACCENT if i == 0 else T.INK_SUB};">'
             f'{escape(nm)}</div>'
             for i, (lb, nm, _s, _col) in enumerate(cols)
@@ -2918,7 +3129,7 @@ def slide5_space_detail(b: dict) -> str:
             'font-weight:700;display:flex;align-items:center;justify-content:center;">'
             f'{i}</span></div>'
             f'<div style="width:11.5cqw;flex:none;padding:0 .5cqw;display:flex;'
-            f'align-items:center;font-size:1.0cqw;font-weight:600;color:{T.INK};'
+            f'align-items:center;font-size:1.15cqw;font-weight:700;color:{T.INK};'
             f'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'
             f'{escape(t)}</div>'
             + "".join(
@@ -2973,10 +3184,12 @@ def slide5_space_detail(b: dict) -> str:
         'gap:1.4cqw;flex:none;">'
         f'<span style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
         f'color:{T.INK};">{escape(_lead_text("slide5_space_detail", b))}</span>'
-        f'<span style="font-size:1.22cqw;color:{T.INK_SUB};white-space:nowrap;">'
-        f'分析対象：{n_fac}施設'
-        + (f'　｜　分析期間：{escape(period)}' if period else "")
-        + '</span></div>'
+        + ("" if b.get("deck_meta_period_only") else
+           f'<span style="font-size:1.22cqw;color:{T.INK_SUB};white-space:nowrap;">'
+           f'分析対象：{n_fac}施設'
+           + (f'　｜　分析期間：{escape(period)}' if period else "")
+           + '</span>')
+        + '</div>'
     )
     legend_card = (
         f'<div style="width:26cqw;flex:none;border:1px solid {T.CARD_LINE};'
@@ -2993,14 +3206,16 @@ def slide5_space_detail(b: dict) -> str:
         lead
         + panel(f"施設別スコアヒートマップ（{len(topic_score.SPACE_TOPICS)}項目）",
                 f'<div style="flex:1;min-height:0;display:flex;flex-direction:column;">'
-                f'{head}{rows}</div>', pad="0")
+                f'{head}{rows}</div>', pad="0",
+                align="left" if b.get("deck_meta_period_only") else "",
+                note="競合平均比　低 ━ 高" if b.get("deck_meta_period_only") else "")
         + _space_bottom(b, summary, legend_card),
         top=T.BODY_TOP_TIGHT, column=True, gap=.8,
     )
     return canvas(
-        slide_header("5", "空間体験分析", sub_title="詳細"),
+        _hdr(b, "slide5_space_detail", "5", "空間体験分析", sub_title="詳細"),
         body,
-        footer(score_note(b), tagline="顧客の声を、戦略と成長へ。"),
+        footer(_note(b, "slide5_space_detail", score_note(b)), tagline=TAGLINE),
     )
 
 
@@ -3075,8 +3290,71 @@ def _voice_card(v, style: dict) -> str:
     )
 
 
+# 20261127版の4象限の色（左の縦線と見出し）。
+_VOICE_KIND_COLORS = {
+    "維持すべき価値": "#E8386A",
+    "重大な不満": T.RED,
+    "潜在的なニーズ": T.GOLD,
+    "未来の企画につながる声": "#2E5BD8",
+}
+
+
+def _voice_cards_v2(cards: list) -> str:
+    """特徴的な口コミ（20261127版）。1枚 =
+        区分（色）／見出し／口コミ要約／原文抜粋（灰色の枠）／企画への示唆／出典
+    原文抜粋は**口コミの文言そのまま**。〔前略〕〔後略〕で切った箇所を示す。
+    """
+    out = ""
+    for c in cards[:4]:
+        col = _VOICE_KIND_COLORS.get(c.get("kind"), T.ACCENT)
+        src = "　|　".join(x for x in (
+            f'出典：{c["source"]}' if c.get("source") else "",
+            c.get("date") or "") if x)
+        out += (
+            '<div style="min-width:0;min-height:0;display:flex;'
+            f'border:1px solid {T.CARD_LINE};border-radius:.9cqw;background:{T.CARD_BG};'
+            'overflow:hidden;padding:1cqw 1.2cqw 1cqw 0;">'
+            f'<div style="flex:none;width:.35cqw;background:{col};margin-right:1cqw;"></div>'
+            '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:.15cqw;">'
+            f'<div style="font-size:1.2cqw;font-weight:800;color:{col};">'
+            f'{escape(c.get("kind") or "")}</div>'
+            f'<div style="font-size:1.45cqw;font-weight:800;color:{T.INK};'
+            f'margin-bottom:.2cqw;">{escape(c.get("title") or "")}</div>'
+            f'<div style="font-size:.86cqw;font-weight:700;color:{T.INK_MUTE};">口コミ要約</div>'
+            f'<div style="font-size:1.12cqw;line-height:1.5;color:{T.INK};">'
+            f'{escape(c.get("summary") or "")}</div>'
+            f'<div style="flex:1;min-height:0;margin-top:.35cqw;background:{T.QUOTE_BG};'
+            'border-radius:.5cqw;padding:.45cqw .8cqw;overflow:hidden;">'
+            f'<div style="font-size:.78cqw;font-weight:700;color:{T.INK_SUB};">'
+            f'原文抜粋<span style="color:{T.INK_FAINT};margin:0 .3cqw;">|</span>'
+            f'{escape(c.get("quote_lang") or "")}</div>'
+            f'<div style="font-size:.82cqw;line-height:1.5;color:{T.INK_MUTE};">'
+            f'{escape(c.get("quote") or "")}</div></div>'
+            '<div style="display:flex;gap:1.2cqw;align-items:baseline;margin-top:.45cqw;">'
+            f'<span style="flex:none;width:7.2cqw;font-size:1.0cqw;font-weight:800;color:{T.NAVY};">企画への示唆</span>'
+            f'<span style="flex:1;min-width:0;font-size:1.1cqw;color:{T.INK};">'
+            f'{escape(c.get("implication") or "")}</span></div>'
+            f'<div style="font-size:.8cqw;color:{T.INK_FAINT};margin-top:.25cqw;">'
+            f'{escape(src)}</div>'
+            '</div></div>'
+        )
+    return (
+        '<div style="flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;'
+        f'grid-template-rows:1fr 1fr;gap:1cqw 1.2cqw;">{out}</div>'
+    )
+
+
 def slide6_voices(b: dict) -> str:
     """SLIDE 6「特徴的な口コミ」。"""
+    if b.get("voice_cards"):
+        period = b.get("period_label") or ""
+        return canvas(
+            _hdr(b, "slide6_voices", "6", "特徴的な口コミ",
+                 f"分析期間：{period}" if period else ""),
+            body_area(lead("slide6_voices", b) + _voice_cards_v2(b["voice_cards"]),
+                      top=T.BODY_TOP_TIGHT, column=True, gap=.9),
+            footer(_note(b, "slide6_voices", "")),
+        )
     from . import voices as _v
     vs = b.get("voices") or _v.pick_fallback([])
     period = b.get("period_label") or ""
@@ -3101,8 +3379,8 @@ def slide6_voices(b: dict) -> str:
         top=T.BODY_TOP_TIGHT, column=True, gap=1.0,
     )
     return canvas(
-        slide_header("6", "特徴的な口コミ", meta), body,
-        footer(note, tagline="利用しやすいアウトプット構成（プランナー起点）"),
+        _hdr(b, "slide6_voices", "6", "特徴的な口コミ", meta), body,
+        footer(_note(b, "slide6_voices", note), tagline=TAGLINE),
     )
 
 
@@ -3307,8 +3585,85 @@ def _action_cards(actions: list) -> str:
     return f'<div style="flex:1;display:flex;flex-direction:column;">{items}</div>'
 
 
+# 線画のアイコン（20261127版のディスカッション・戦略提案で使う）。
+#   色は currentColor。viewBox 24。
+_ICONS = {
+    "planet": '<circle cx="12" cy="12" r="5"/><ellipse cx="12" cy="12" rx="10" ry="3.6" transform="rotate(-20 12 12)"/>',
+    "flask": '<path d="M9 3h6M10 3v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4A1.5 1.5 0 0 0 19 19l-5-10V3"/><path d="M7.5 15h9"/>',
+    "family": '<circle cx="7" cy="7" r="2.3"/><circle cx="17" cy="7" r="2.3"/><circle cx="12" cy="11" r="1.9"/><path d="M3 19c0-3 1.8-5 4-5s4 2 4 5M13 19c0-3 1.8-5 4-5s4 2 4 5M9.5 19c0-2 1.1-3.4 2.5-3.4s2.5 1.4 2.5 3.4"/>',
+    "route": '<circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18h5a3 3 0 0 0 0-6H12a3 3 0 0 1 0-6h5"/>',
+    "bench": '<path d="M3 9h18M4 13h16M6 9v10M18 9v10M5 5h14"/>',
+    "speech": '<path d="M4 5h16v11H9l-5 4z"/>',
+}
+
+
+def _icon(name: str, size: float = 2.0, color: str = "") -> str:
+    path = _ICONS.get(name, "")
+    if not path:
+        return ""
+    return (f'<svg viewBox="0 0 24 24" style="width:{size}cqw;height:{size}cqw;'
+            f'flex:none;color:{color or T.ACCENT};" fill="none" stroke="currentColor" '
+            f'stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">{path}</svg>')
+
+
+def _discussion_v2(b: dict) -> str:
+    """ディスカッションポイント（20261127版）。左「強化すべき」右「改善すべき」。"""
+    d = b.get("discussion_cards") or {}
+    cols = (("strengthen", "強化すべきポイント｜既存の魅力を伸ばす", T.ACCENT, T.ACCENT_SOFT),
+            ("improve", "改善すべきポイント｜体験のつまずきを解消する", T.INDIGO, T.INDIGO_SOFT))
+    out = ""
+    for key, head, col, soft in cols:
+        cards = ""
+        for i, c in enumerate((d.get(key) or [])[:3], 1):
+            rows = "".join(
+                '<div style="display:flex;gap:.6cqw;align-items:flex-start;">'
+                f'<span style="flex:none;width:6.2cqw;font-size:.84cqw;font-weight:700;'
+                f'color:{col if lab != "議論したいこと" else T.NAVY};">{lab}</span>'
+                f'<span style="flex:1;min-width:0;font-size:.98cqw;line-height:1.42;'
+                f'color:{T.INK};{"font-weight:800;" if lab == "議論したいこと" else ""}">'
+                f'{escape(str(c.get(k) or ""))}</span></div>'
+                for lab, k in (("口コミから見えたこと", "seen"),
+                               ("提案する施策", "proposal"),
+                               ("議論したいこと", "question")))
+            cards += (
+                '<div style="flex:1;min-height:0;display:flex;'
+                f'border:1px solid {T.CARD_LINE};border-radius:.7cqw;overflow:hidden;'
+                'box-shadow:0 1px 3px rgba(20,30,40,.08);background:#fff;">'
+                f'<div style="flex:none;width:14.8cqw;background:{soft};padding:.9cqw;'
+                'display:flex;flex-direction:column;gap:.5cqw;">'
+                '<div style="display:flex;align-items:center;gap:1cqw;">'
+                f'<span style="flex:none;width:2cqw;height:2cqw;border-radius:50%;'
+                f'background:{col};color:#fff;font-size:1.1cqw;font-weight:800;'
+                'display:flex;align-items:center;justify-content:center;">'
+                f'{i}</span>{_icon(c.get("icon", ""), 2.2, col)}</div>'
+                f'<div style="margin:auto 0;font-size:1.22cqw;font-weight:800;'
+                f'line-height:1.4;white-space:nowrap;color:{T.NAVY};">'
+                + "<br>".join(escape(x) for x in str(c.get("title") or "").split("\n"))
+                + '</div></div>'
+                '<div style="flex:1;min-width:0;padding:.7cqw .9cqw;display:flex;'
+                f'flex-direction:column;justify-content:space-between;gap:.3cqw;">{rows}</div>'
+                '</div>'
+            )
+        out += (
+            '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:.7cqw;">'
+            f'<div style="flex:none;background:{col};color:#fff;font-size:1.6cqw;'
+            f'font-weight:800;padding:.55cqw 1.1cqw;letter-spacing:.04em;border-radius:.2cqw;">{escape(head)}</div>'
+            f'{cards}</div>'
+        )
+    return f'<div style="flex:1;min-height:0;display:flex;gap:1.4cqw;">{out}</div>'
+
+
 def slide7_discussion(b: dict) -> str:
     """SLIDE 7「ディスカッションポイント」。docs/design/slide_p12.png。"""
+    if b.get("discussion_cards"):
+        period = b.get("period_label") or ""
+        return canvas(
+            _hdr(b, "slide7_discussion", "7", "ディスカッションポイント",
+                 f"分析期間：{period}" if period else ""),
+            body_area(lead("slide7_discussion", b) + _discussion_v2(b),
+                      top=T.BODY_TOP_TIGHT, column=True, gap=.9),
+            footer(_note(b, "slide7_discussion", "")),
+        )
     from . import discussion as _d
     issues = b.get("issues") or []
     actions = b.get("actions") or (_d.fallback_actions(issues) if issues else [])
@@ -3330,8 +3685,8 @@ def slide7_discussion(b: dict) -> str:
     note = "※スコアは5点満点。優先度とインパクトは実測の差から算出しています"
     if generated:
         note += "／企画仮説・打ち手は生成AIによる提案です"
-    return canvas(slide_header("7", "ディスカッションポイント", meta), body,
-                  footer(note))
+    return canvas(_hdr(b, "slide7_discussion", "7", "ディスカッションポイント", meta), body,
+                  footer(_note(b, "slide7_discussion", note)))
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3346,6 +3701,27 @@ def slide_cover(b: dict) -> str:
     集計期間は別行に出す。
     """
     from datetime import date  # noqa: PLC0415
+
+    if b.get("deck_cover_style") == "accent":
+        # 20261127版の表紙：マゼンタ一面に白文字。日付は左下。
+        t = escape(str(b.get("target") or ""))
+        d = escape(str(b.get("report_date") or f"{date.today():%Y.%m.%d}"))
+        abs_ = "position:absolute;color:#fff;font-weight:800;"
+        return (
+            f'<div class="vb-cv" style="position:relative;width:100%;'
+            f'aspect-ratio:{T.ASPECT_RATIO};background:{T.ACCENT};overflow:hidden;'
+            f'container-type:inline-size;font-family:{T.FONT_STACK};margin:0 0 22px;'
+            f'border-radius:{T.SLIDE_RADIUS};">'
+            f'<div style="{abs_}left:7cqw;top:5.6cqw;font-size:3.4cqw;'
+            'letter-spacing:.01em;">Voice BAUM</div>'
+            f'<div style="{abs_}left:32.4cqw;top:6.2cqw;font-size:1.45cqw;">β版</div>'
+            f'<div style="{abs_}left:0;right:0;top:21.8cqw;text-align:center;'
+            f'font-size:3.8cqw;">{t}</div>'
+            f'<div style="{abs_}left:0;right:0;top:28.4cqw;text-align:center;'
+            'font-size:2.6cqw;">口コミ分析レポート</div>'
+            f'<div style="{abs_}left:16cqw;top:49.6cqw;font-size:1.25cqw;'
+            f'font-weight:400;">{d}</div></div>'
+        )
 
     target = escape(str(b.get("target") or ""))
     period = escape(str(b.get("period_label_scope")
@@ -3378,6 +3754,104 @@ def slide_cover(b: dict) -> str:
     return canvas("", body_area(body, top=4.0, column=True), footer())
 
 
+def slide_appendix_data(b: dict) -> str:
+    """APPENDIX「分析データ・評価方法について」（20261127版）。
+
+    左：口コミ原データの範囲（出典・期間・施設ごとの件数を横棒で）
+    右：対象施設の集計（本文あり件数／平均星と95%区間／星4・5の割合／
+        観点判定に使えた件数）
+    数字は全部 bundle から取る（reliability と facility_counts）。
+    """
+    r = b.get("reliability") or {}
+    counts = b.get("facility_counts") or []          # [(施設名, 件数), ...]
+    target = b.get("target") or ""
+    period = b.get("period_label_scope") or b.get("period_label") or ""
+    rng = b.get("data_range") or ""                  # 例「2023/11/20 ～ 2026/11/19」
+    total = sum(n for _, n in counts)
+    mx = max((n for _, n in counts), default=1) or 1
+
+    def band(t):
+        return (f'<div style="flex:none;background:{T.NAVY};color:#fff;text-align:center;'
+                f'font-size:1.8cqw;font-weight:800;padding:.5cqw 0;">{escape(t)}</div>')
+
+    bars = ""
+    for name, n in counts:
+        me = name == target
+        bars += (
+            '<div style="flex:1;min-height:0;display:flex;align-items:center;gap:1cqw;'
+            f'background:{T.ACCENT_SOFT if me else T.CARD_BG};padding:0 1cqw;'
+            'box-shadow:0 1px 2px rgba(20,30,40,.12);">'
+            f'<span style="flex:none;width:18cqw;text-align:center;font-size:1.55cqw;'
+            f'font-weight:{800 if me else 500};color:{T.INK};">{escape(name)}</span>'
+            '<span style="flex:1;min-width:0;height:.85cqw;">'
+            f'<span style="display:block;height:100%;width:{n / mx * 100:.1f}%;'
+            f'background:{T.ACCENT if me else T.COUNT_BAR};"></span></span>'
+            f'<span style="flex:none;width:7cqw;text-align:right;font-size:1.5cqw;'
+            f'font-weight:700;color:{T.INK};">{n:,}件</span></div>'
+        )
+    left = (
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:.6cqw;">'
+        + band("口コミ原データの範囲")
+        + (f'<div style="text-align:center;font-size:1.5cqw;font-weight:700;color:{T.INK};">'
+           f'{escape(b.get("data_source") or "")}</div>' if b.get("data_source") else "")
+        + f'<div style="text-align:center;font-size:1.85cqw;font-weight:800;color:{T.INK};">'
+          f'{escape(rng or period)}<span style="color:{T.INK_FAINT};margin:0 .8cqw;">｜</span>'
+          f'{len(counts)}施設・{total:,}件</div>'
+        + f'<div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:.5cqw;">{bars}</div>'
+        '</div>'
+    )
+
+    def stat(label, big, sub):
+        return (
+            '<div style="flex:1;min-height:0;display:flex;flex-direction:column;'
+            f'align-items:center;justify-content:center;background:{T.CARD_BG};'
+            'box-shadow:0 1px 3px rgba(20,30,40,.14);">'
+            f'<span style="font-size:1.5cqw;font-weight:800;color:{T.INK};">{label}</span>'
+            f'<span style="font-size:2.7cqw;font-weight:800;color:{T.ACCENT};line-height:1.1;">{big}</span>'
+            f'<span style="font-size:1.25cqw;color:{T.INK_MUTE};">{sub}</span></div>'
+        )
+    n_all = r.get("total") or b.get("n_reviews") or 0
+    stats = ""
+    if n_all:
+        stats += stat("口コミ全件・本文あり", f'{r.get("with_text", n_all):,}件',
+                      "原データと一致" if r.get("with_text", n_all) == n_all else "")
+    if r.get("rating_mean") is not None:
+        stats += stat("平均星評価（5点満点）", f'{r["rating_mean"]:.2f}',
+                      f'95%信頼区間：{r["rating_lo"]:.2f}–{r["rating_hi"]:.2f}')
+    if r.get("pos_rate") is not None:
+        hi = round(r["pos_rate"] * (r.get("n_rated") or 0))
+        stats += stat("星4・5の割合", f'{r["pos_rate"] * 100:.1f}%',
+                      f'{hi:,}件／{r.get("n_rated", 0):,}件（星評価ベース）')
+    if r.get("usable"):
+        stats += stat("観点判定に使えた件数", f'{r["usable"]:,}件',
+                      b.get("usable_note") or "本文から観点を判定できた口コミ")
+    right = (
+        '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:.7cqw;">'
+        + band(f"{target}の集計と分析対象")
+        + f'<div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:.7cqw;'
+          f'padding:0 .8cqw;">{stats}</div></div>'
+    )
+    notes = "".join(
+        f'<div style="text-align:center;font-size:1.25cqw;color:{T.INK_SUB};">{escape(x)}</div>'
+        for x in (b.get("appendix_notes") or [
+            "※口コミは投稿者の主観に基づく。星評価の集計と、本文から推定した評価軸のスコアは別の指標。",
+        ])
+    )
+    body = body_area(
+        lead("slide_appendix_data", b)
+        + f'<div style="flex:1;min-height:0;display:flex;gap:2cqw;">{left}{right}</div>'
+        + f'<div style="flex:none;display:flex;flex-direction:column;gap:.2cqw;">{notes}</div>',
+        top=T.BODY_TOP_TIGHT, column=True, gap=.8,
+    )
+    return canvas(
+        _hdr(b, "slide_appendix_data", "APPENDIX", "分析データ・評価方法について",
+             f"分析期間：{period}" if period else "", tile_w=10.9),
+        body,
+        footer(_note(b, "slide_appendix_data",
+                     "※平均星評価の95%信頼区間は正規近似による参考値。")),
+    )
+
+
 def slide0_disclaimer(b: dict) -> str:
     from . import config
     rows = "".join(
@@ -3397,12 +3871,14 @@ def slide0_disclaimer(b: dict) -> str:
         f'border:1px solid {T.CARD_LINE};border-radius:{T.CARD_RADIUS};'
         f'padding:1.2cqw 1.8cqw;display:flex;flex-direction:column;">{rows}</div>'
         f'<div style="flex:none;font-size:{T.FS["note"]}cqw;color:{T.INK_FAINT};">'
-        f'データ基準日: {escape(b.get("date", ""))}'
-        '　／　本レポートは参考情報です（Voice BAUM）</div>',
+        + escape(b.get("disclaimer_note") or
+                 f'データ基準日: {b.get("date", "")}　／　本レポートは参考情報です（Voice BAUM）')
+        + '</div>',
         top=T.BODY_TOP_TIGHT, column=True, gap=.9,
     )
     return canvas(
-        slide_header("!", config.DISCLAIMER_TITLE, "免責事項"), body, footer(""),
+        slide_header("!", config.DISCLAIMER_TITLE, "免責事項", center=False),
+        body, footer(""),
     )
 
 
@@ -3537,7 +4013,7 @@ def slide8_nmsi(b: dict) -> str:
         footer(
             f"※NMSI は 0〜100。{len(topic_score.DEFAULT_TOPICS)}観点スコア"
             "（5点満点）とは別の指標で、算出方法が違うため直接は比較できません",
-            tagline="顧客の声を、戦略と成長へ。"),
+            tagline=TAGLINE),
     )
 
 
@@ -3728,7 +4204,7 @@ def slide9_data_quality(b: dict) -> str:
             + f'{left}{right}</div>{warn}</div>',
             top=T.BODY_TOP_TIGHT, column=True, gap=.9),
         footer("※信頼区間は口コミ単位の95%区間。比率は Wilson score interval",
-               tagline="顧客の声を、戦略と成長へ。"),
+               tagline=TAGLINE),
     )
 
 
@@ -3736,6 +4212,82 @@ def slide9_data_quality(b: dict) -> str:
 # SLIDE 10「各ページの要点」— LLM が書いた1ページ1行のまとめ
 #   既存11枚のレイアウトは触らない。要約は生成済みのときだけ1枚増える。
 # ═══════════════════════════════════════════════════════════════════════════
+_PLAN_COLORS = (("#E8386A", "#FDEBF1"), (T.GOLD, T.GOLD_SOFT),
+                (T.TEAL, T.TEAL_SOFT))
+
+
+def _vision_v2(b: dict) -> str:
+    """戦略提案（20261127版）。全体まとめ → 4列の表（A・B・C）→ 基盤整備。"""
+    v = b.get("vision_v2") or {}
+    W = ("18.5%", "22.5%", "28%", "1fr")
+    grid = f"display:grid;grid-template-columns:{W[0]} {W[1]} {W[2]} {W[3]};"
+    overall = escape(str(v.get("overall") or "")).replace("\n", "<br>")
+    top = (
+        '<div style="flex:none;display:flex;align-items:center;gap:1.4cqw;">'
+        f'<span style="flex:none;background:{T.QUOTE_BG};border-radius:.4cqw;'
+        f'padding:.9cqw 1.6cqw;font-size:1.35cqw;font-weight:800;color:{T.NAVY};'
+        'box-shadow:0 1px 2px rgba(20,30,40,.12);">全体まとめ</span>'
+        f'<span style="flex:1;min-width:0;font-size:1.45cqw;font-weight:800;'
+        f'line-height:1.45;color:{T.NAVY};">{overall}</span></div>'
+    )
+    head = (
+        f'<div style="flex:none;{grid}background:{T.NAVY};color:#fff;'
+        'font-size:1.3cqw;font-weight:800;">'
+        + "".join(f'<div style="padding:.5cqw 0;text-align:center;">{h}</div>'
+                  for h in ("方向性", "口コミから見えた可能性",
+                            "施設をどう変えるか", "運営側が議論すること"))
+        + '</div>'
+    )
+    rows = ""
+    for i, pl in enumerate((v.get("plans") or [])[:3]):
+        col, soft = _PLAN_COLORS[i % 3]
+        name = "<br>".join(escape(x) for x in str(pl.get("name") or "").split("\n"))
+        frm = "<br>".join(escape(x) for x in str(pl.get("shift") or "").split("\n"))
+        cell = ('display:flex;flex-direction:column;justify-content:center;'
+                f'padding:.6cqw 1cqw;background:{T.CARD_BG};')
+        rows += (
+            f'<div style="flex:1;min-height:0;{grid}gap:.25cqw;'
+            'box-shadow:0 1px 3px rgba(20,30,40,.12);border-radius:.3cqw;">'
+            f'<div style="{cell}background:{soft};border-left:.3cqw solid {col};gap:.4cqw;">'
+            '<div style="display:flex;align-items:center;gap:1cqw;">'
+            f'<span style="width:2cqw;height:2cqw;border-radius:50%;background:{col};'
+            'color:#fff;font-size:1.15cqw;font-weight:800;display:flex;'
+            'align-items:center;justify-content:center;">'
+            f'{"ABC"[i]}</span>{_icon(pl.get("icon", ""), 2.1, col)}</div>'
+            f'<div style="font-size:1.45cqw;font-weight:800;line-height:1.35;'
+            f'color:{T.NAVY};">{name}</div></div>'
+            f'<div style="{cell}font-size:1.12cqw;line-height:1.5;color:{T.INK};">'
+            f'{escape(str(pl.get("seen") or ""))}</div>'
+            f'<div style="{cell}gap:.4cqw;">'
+            f'<div style="font-size:1.35cqw;font-weight:800;line-height:1.4;color:{col};">{frm}</div>'
+            f'<div style="font-size:1.0cqw;line-height:1.45;color:{T.INK_SUB};">'
+            f'{escape(str(pl.get("change") or ""))}</div></div>'
+            f'<div style="{cell}font-size:1.15cqw;font-weight:800;line-height:1.5;color:{T.NAVY};">'
+            f'{escape(str(pl.get("question") or ""))}</div>'
+            '</div>'
+        )
+    base = "".join(
+        '<div style="flex:1;display:flex;align-items:center;gap:.8cqw;min-width:0;">'
+        f'{_icon(x.get("icon", ""), 2.1, T.NAVY)}'
+        '<div style="display:flex;flex-direction:column;">'
+        f'<span style="font-size:1.2cqw;font-weight:800;color:{T.NAVY};">'
+        f'{escape(str(x.get("title") or ""))}</span>'
+        f'<span style="font-size:.92cqw;color:{T.INK_MUTE};">'
+        f'{escape(str(x.get("detail") or ""))}</span></div></div>'
+        for x in (v.get("foundation") or [])
+    )
+    foot = (
+        '<div style="flex:none;display:flex;align-items:center;gap:1.6cqw;'
+        f'background:{T.CARD_BG};border-radius:.3cqw;padding:.5cqw .6cqw;'
+        'box-shadow:0 1px 3px rgba(20,30,40,.12);">'
+        f'<span style="flex:none;background:{T.NAVY};color:#fff;border-radius:.3cqw;'
+        'padding:.75cqw 1.3cqw;font-size:1.25cqw;font-weight:800;">共通して必要な基盤整備</span>'
+        f'{base}</div>'
+    )
+    return (top + '<div style="flex:1;min-height:0;display:flex;flex-direction:column;'
+            f'gap:.55cqw;">{head}{rows}</div>' + foot)
+
+
 def slide8_vision(b: dict) -> str:
     """SLIDE 8「戦略提案 ― 施設の未来像 A・B・C」。
 
@@ -3750,6 +4302,15 @@ def slide8_vision(b: dict) -> str:
     企画仮説であって、データから自動で決まるものではない。空の枠を出すと
     「まだ考えていない」のか「考えた結果が無い」のか分からなくなる。
     """
+    if b.get("vision_v2"):
+        period = b.get("period_label_scope") or b.get("period_label") or ""
+        return canvas(
+            _hdr(b, "slide8_vision", "8", "戦略提案 ― 施設の未来像 A・B・C",
+                 f"分析期間：{period}" if period else ""),
+            body_area(lead("slide8_vision", b) + _vision_v2(b),
+                      top=T.BODY_TOP_TIGHT, column=True, gap=.8),
+            footer(_note(b, "slide8_vision", "")),
+        )
     v = ((b.get("slide_summaries") or {}).get("slide8_vision") or {})
     plans = [x for x in (v.get("plans") or [])
              if isinstance(x, dict) and x.get("name")]
@@ -3837,9 +4398,9 @@ def slide8_vision(b: dict) -> str:
         top=T.BODY_TOP_TIGHT, column=True, gap=.8,
     )
     return canvas(
-        slide_header("8", "戦略提案 ― 施設の未来像 A・B・C", meta), body,
-        footer("※3案は口コミと比較分析に基づく企画仮説。実現性・効果は要検証",
-               tagline="顧客の声を、戦略と成長へ。"),
+        _hdr(b, "slide8_vision", "8", "戦略提案 ― 施設の未来像 A・B・C", meta), body,
+        footer(_note(b, "slide8_vision", "※3案は口コミと比較分析に基づく企画仮説。実現性・効果は要検証"),
+               tagline=TAGLINE),
     )
 
 
@@ -3890,7 +4451,7 @@ def slide10_summary(b: dict) -> str:
             f'min-height:0;overflow:hidden;">{items}</div>', column=True),
         footer("※各ページが示している数字から生成した要約です。"
                "数字の解釈であり、新しい分析ではありません",
-               tagline="顧客の声を、戦略と成長へ。"),
+               tagline=TAGLINE),
     )
 
 
@@ -3950,6 +4511,12 @@ def deck(b: dict, *, detail: bool = True, extra: bool = False) -> list[str]:
     OPTIONAL_SLIDES だけを足す。NMSI が未計算なら空文字が返るので落とす。
     **今までの10枚は、NMSI があってもなくても1枚も変わらない。**
     """
+    # デッキが並びを指定していればそれに従う（20261127版のように、
+    # 利用部門が仕上げた構成を固定したいとき）。空になるページは落とす。
+    order = b.get("deck_order")
+    if order:
+        return [h for h in (globals()[n](b) for n in order) if h and h.strip()]
+
     # 表紙と免責を先頭に置く（2026-11-29）。これまで deck() から漏れていて、
     # 出力した資料に表紙が無かった。
     out = [slide_cover(b), slide0_disclaimer(b), slide0_axes(b)]
@@ -3961,6 +4528,8 @@ def deck(b: dict, *, detail: bool = True, extra: bool = False) -> list[str]:
 
 def deck_size(b: dict, *, detail: bool = True, extra: bool = False) -> int:
     """描く前に枚数を知りたいとき（設定画面の「全N枚」表示）。"""
+    if b.get("deck_order"):
+        return len(deck(b, detail=detail, extra=extra))
     n = len(report_slides(detail=detail, extra=extra)) + 3   # 表紙＋免責＋評価軸
     return n + sum(1 for k in OPTIONAL_SLIDES + OPTIONAL_TAIL_SLIDES
                    if globals()[k](b).strip())
