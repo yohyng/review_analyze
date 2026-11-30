@@ -58,6 +58,18 @@ def _fake_llm(monkeypatch, headline="順位は上位", body="46施設中3位。"
         if '"matrix"' in prompt:
             return {"matrix": {c: {r: f"{c}の{r}。" for r in ss.MATRIX_ROWS}
                                for c in ss.MATRIX_COLUMNS}}, ""
+        # 時間軸（20261127版）
+        if '"points"' in prompt:
+            return {"headline": "期間全体の傾向。", "points": []}, ""
+        # 口コミカード
+        if '"cards"' in prompt:
+            return {"cards": [{"title": "見出し", "summary": "要約。",
+                               "excerpt": "", "implication": "示唆する。"}] * 4}, ""
+        # ディスカッション
+        if '"strengthen"' in prompt:
+            c = {"title": "方向\n二行目", "seen": "見えた。", "proposal": "施策。",
+                 "question": "問い？", "icon": "planet"}
+            return {"strengthen": [c] * 3, "improve": [c] * 3, "band": c}, ""
         # 未来像 A・B・C（8枚目）。
         if '"plans"' in prompt:
             return {"overall": "全体まとめ。",
@@ -184,6 +196,9 @@ def test_build_all_skips_what_is_already_there(tmp_path, monkeypatch):
     _fake_llm(monkeypatch, counter=calls)
     b = _bundle()
 
+    class _V:
+        quadrant, raw, quote, rating = "維持すべき価値", "展示がよかった。", "", 5
+    b["voices"] = [_V()]
     first = ss.build_all(conn, "デモ美術館", b, "KEY")
     assert first["created"] == len(ss.DECK_SLIDES)
     assert len(calls) == len(ss.DECK_SLIDES)
@@ -534,7 +549,8 @@ def test_vision_plans_roundtrip(tmp_path, monkeypatch):
     s, err = ss.generate("slide8_vision", b, "KEY")
     assert not err
     assert [p["name"] for p in s.plans] == ["方向性A", "方向性B", "方向性C"]
-    assert s.foundation == [{"title": "基盤", "detail": "中身"}]
+    # アイコンが無ければ既定のものを入れる（描画で空にしない）
+    assert s.foundation == [{"title": "基盤", "detail": "中身", "icon": "route"}]
     assert s.overall == "全体まとめ。"
     ss.save(conn, "デモ美術館", "slide8_vision", b, s)
 
@@ -598,7 +614,21 @@ def test_deck_slides_all_have_a_shape_and_a_prompt():
 
 
 def test_deck_slides_do_not_pay_for_pages_nobody_shows():
-    """生成文を読んでいないページを既定に入れない。"""
-    assert "slide6_voices" not in ss.DECK_SLIDES
+    """生成文を読んでいないページを既定に入れない。
+
+    slide6_voices は 2026-11-30 から生成する（口コミカードの見出し・示唆）。
+    """
+    assert "slide6_voices" in ss.DECK_SLIDES
     assert "slide9_data_quality" not in ss.DECK_SLIDES
     assert "slide2_market_detail" not in ss.DECK_SLIDES
+
+
+
+def test_pages_without_material_are_skipped_not_charged(tmp_path, monkeypatch):
+    """口コミが選ばれていなければ、口コミカードの文言は作らない。"""
+    conn = _conn(tmp_path)
+    calls: list = []
+    _fake_llm(monkeypatch, counter=calls)
+    res = ss.build_all(conn, "デモ美術館", _bundle(voices=[]), "KEY",
+                       slides=["slide6_voices"])
+    assert calls == [] and res["skipped"] == 1 and res["failed"] == []

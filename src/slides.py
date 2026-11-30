@@ -24,6 +24,39 @@ from . import report_theme as T
 # ═══════════════════════════════════════════════════════════════════════════
 # プリミティブ
 # ═══════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════
+# 標準のデッキ設定（2026-11-30）。利用部門が仕上げた 20261127版を標準にした。
+#   bundle に同じキーで値を入れれば上書きできる（False を入れれば旧形式）。
+# ═══════════════════════════════════════════════════════════════════════════
+DECK_DEFAULTS = {
+    "deck_meta_period_only": True,    # 右上の補足は「分析期間」だけ
+    "deck_compare_range": True,       # 指標別比較の左を「自施設の位置」の図に
+    "deck_cover_style": "accent",     # 表紙はマゼンタ一面
+}
+
+# 標準のページ名（20261127版）。旧名は呼び出し側の既定値として残っている。
+DEFAULT_TITLES = {
+    "slide2_market_position": {"title": "指定競合との比較 1（全体評価）"},
+    "slide3_competitor_compare": {"title": "指定競合との比較 2（指標別比較）"},
+    "slide3_competitor_detail": {"title": "指定競合との比較 3（施設別分析）", "sub": ""},
+    "slide5_space_detail": {"title": "空間体験分析", "sub": ""},
+}
+
+
+# 旧形式（2026-11-29 までの見た目）に戻すときに bundle へ入れる。
+LEGACY_DECK = {
+    "deck_legacy": True,
+    "deck_meta_period_only": False,
+    "deck_compare_range": False,
+    "deck_cover_style": "plain",
+}
+
+
+def _flag(b: dict, key: str):
+    """デッキ設定の値。bundle に無ければ DECK_DEFAULTS。"""
+    return b[key] if key in b else DECK_DEFAULTS.get(key)
+
+
 def canvas(header: str, body: str, foot: str) -> str:
     """1枚のスライド。container-type:inline-size で cqw を効かせる。
 
@@ -120,14 +153,27 @@ def _hdr(b: dict, key: str, num: str, title: str, meta: str = "",
     ページ名を変えている）。b["deck_meta_period_only"] が真なら、右の補足を
     「分析期間：…」だけにする。上書きが無ければアプリの既定のまま。
     """
-    o = (b.get("deck_titles") or {}).get(key) or {}
+    # 標準のページ名は「指定競合」モードのときだけ使う。市場全体と比べる
+    # モードで「指定競合との比較」と書くと嘘になる。
+    std = (DEFAULT_TITLES.get(key, {})
+           if b.get("comparison_scope") == "competitor" and not b.get("deck_legacy")
+           else {})
+    o = {**std, **((b.get("deck_titles") or {}).get(key) or {})}
     num = o.get("num", num)
     title = o.get("title", title)
     sub_title = o.get("sub", sub_title)
-    if b.get("deck_meta_period_only"):
-        period = b.get("period_label_scope") or b.get("period_label") or ""
-        # 20261127版の表記「分析期間： 2023/11 〜 2026/11」
-        meta = (f"分析期間： {period.replace('〜', ' 〜 ')}" if period else meta)
+    # 期間だけにするのは「指定競合」モードのときだけ。そのときは
+    # ページ名が「指定競合との比較」なので範囲が分かる。市場モードでは
+    # 「比較範囲：市場内」を残す（固定タイトルだと範囲を読み違える）。
+    if (_flag(b, "deck_meta_period_only")
+            and (b.get("comparison_scope") == "competitor" or "deck_meta_period_only" in b)):
+        # 呼び出し側が渡した期間をそのまま使う。施設・基本情報は対象施設だけ、
+        # 比較ページは比較施設を含めた期間で、**ページごとに違う**。
+        import re as _re
+        m = _re.search(r"分析期間：([^　]+)", meta or "")
+        period = (m.group(1) if m else
+                  (b.get("period_label_scope") or b.get("period_label") or ""))
+        meta = f"分析期間：{period}" if period else ""
     if "tile_w" in o:
         kw["tile_w"] = o["tile_w"]
     return slide_header(num, title, meta, sub_title, **kw)
@@ -1031,10 +1077,15 @@ def slide1_facility_info(b: dict) -> str:
                   style="flex:1", pad=".9cqw 1.2cqw", align="left")
     n_peers = len(b.get("peer_display") or [])
     peers = panel(
-        b.get("peer_panel_title") or "比較対象施設（同カテゴリの類似施設）",
+        b.get("peer_panel_title") or (
+            f"比較対象施設（指定した{n_peers}施設）"
+            if b.get("comparison_scope") == "competitor" and not b.get("deck_legacy")
+            else "比較対象施設（同カテゴリの類似施設）"),
         _peer_cards_body(b),
         icon="◫",
         note=(b.get("peer_panel_note") if b.get("peer_panel_note") is not None
+              else "" if (b.get("comparison_scope") == "competitor"
+                          and not b.get("deck_legacy"))
               else (f"※同カテゴリの{n_peers}施設を比較対象として設定" if n_peers else "")),
         style="flex:none;height:16.5cqw", pad="1cqw 1.2cqw",
     )
@@ -2153,8 +2204,8 @@ def _position_range_chart(b: dict, topics: list[str]) -> str:
             f'<div style="position:absolute;left:0;right:0;top:{top:.2f}%;'
             'transform:translateY(-50%);display:flex;align-items:center;">'
             f'<div style="flex:none;width:9.2cqw;padding-right:.6cqw;text-align:right;'
-            f'font-size:.74cqw;color:{T.INK_SUB};white-space:nowrap;overflow:hidden;'
-            f'text-overflow:ellipsis;">{escape(t)}</div>'
+            f'font-size:.74cqw;color:{T.INK_SUB};white-space:nowrap;">'
+            f'{topic_tooltip(t, place="right", b=b)}</div>'
             '<div style="flex:1;position:relative;height:1cqw;">'
             f'<div style="position:absolute;top:50%;left:{x(mn):.2f}%;'
             f'width:{max(x(mx) - x(mn), .4):.2f}%;height:.42cqw;transform:translateY(-50%);'
@@ -2220,16 +2271,16 @@ def slide3_competitor_compare(b: dict) -> str:
         + (panel("競合施設における自施設の位置",
                  _position_range_chart(b, topics),
                  head_size=1.2, pad=".9cqw", align="left")
-           if b.get("deck_compare_range") else
+           if _flag(b, "deck_compare_range") else
            panel(f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較",
                  _compare_chart(b, topics),
                  head_size=1.3, pad=".9cqw"))
         + panel(f"主要{len(topic_score.DRIVER_TOPICS)}指標の施設別比較ヒートマップ"
-                if b.get("deck_compare_range") else "施設別スコアヒートマップ",
+                if _flag(b, "deck_compare_range") else "施設別スコアヒートマップ",
                 _compare_heatmap(b, topics),
                 style="width:50cqw;flex:none", head_size=1.2, pad="0",
-                note="競合平均比　低 ━ 高" if b.get("deck_compare_range") else "",
-                align="left" if b.get("deck_compare_range") else "")
+                note="競合平均比　低 ━ 高" if _flag(b, "deck_compare_range") else "",
+                align="left" if _flag(b, "deck_compare_range") else "")
         + '</div>'
         + _compare_bottom(b, win, lose),
         top=T.BODY_TOP_TIGHT, column=True, gap=.9,
@@ -2658,7 +2709,7 @@ def slide4_timeline(b: dict) -> str:
     meta = f"分析期間：{period}" if period else ""
     # 要約があるときはグラフを固定高にして、残りを要約に回す。
     _ld = lead("slide4_timeline", b)
-    if b.get("deck_meta_period_only"):
+    if _flag(b, "deck_meta_period_only"):
         sub = ""                     # 20261127版は期間をヘッダーにだけ出す
     body = (_ld + sub + f'<div style="height:{20.5 if pts_html else 19}cqw;flex:none;display:flex;">'
             + chart_card + '</div>' + summary) if bullets else (
@@ -3193,7 +3244,7 @@ def slide5_space_detail(b: dict) -> str:
         'gap:1.4cqw;flex:none;">'
         f'<span style="font-size:{T.FS["slide_lead"]}cqw;font-weight:700;'
         f'color:{T.INK};">{escape(_lead_text("slide5_space_detail", b))}</span>'
-        + ("" if b.get("deck_meta_period_only") else
+        + ("" if _flag(b, "deck_meta_period_only") else
            f'<span style="font-size:1.22cqw;color:{T.INK_SUB};white-space:nowrap;">'
            f'分析対象：{n_fac}施設'
            + (f'　｜　分析期間：{escape(period)}' if period else "")
@@ -3216,8 +3267,8 @@ def slide5_space_detail(b: dict) -> str:
         + panel(f"施設別スコアヒートマップ（{len(topic_score.SPACE_TOPICS)}項目）",
                 f'<div style="flex:1;min-height:0;display:flex;flex-direction:column;">'
                 f'{head}{rows}</div>', pad="0",
-                align="left" if b.get("deck_meta_period_only") else "",
-                note="競合平均比　低 ━ 高" if b.get("deck_meta_period_only") else "")
+                align="left" if _flag(b, "deck_meta_period_only") else "",
+                note="競合平均比　低 ━ 高" if _flag(b, "deck_meta_period_only") else "")
         + _space_bottom(b, summary, legend_card),
         top=T.BODY_TOP_TIGHT, column=True, gap=.8,
     )
@@ -3308,6 +3359,37 @@ _VOICE_KIND_COLORS = {
 }
 
 
+def _summ(b: dict, slide: str) -> dict:
+    return ((b.get("slide_summaries") or {}).get(slide) or {})
+
+
+def _voice_cards_of(b: dict) -> list:
+    """口コミカード。手書き（b["voice_cards"]）が無ければ生成結果。"""
+    return b.get("voice_cards") or _summ(b, "slide6_voices").get("cards") or []
+
+
+def _discussion_of(b: dict) -> dict:
+    """ディスカッションのカード。手書きが無ければ生成結果。"""
+    if b.get("discussion_cards"):
+        return b["discussion_cards"]
+    v = _summ(b, "slide7_discussion")
+    if v.get("strengthen") or v.get("improve"):
+        return {k: v.get(k) for k in ("strengthen", "improve", "band") if v.get(k)}
+    return {}
+
+
+def _vision_of(b: dict) -> dict:
+    """戦略提案（20261127版の表）。生成結果に shift があれば新しい形で出す。"""
+    if b.get("vision_v2"):
+        return b["vision_v2"]
+    v = _summ(b, "slide8_vision")
+    plans = [x for x in (v.get("plans") or []) if isinstance(x, dict) and x.get("name")]
+    if plans and any(x.get("shift") for x in plans):
+        return {"overall": v.get("overall") or "", "plans": plans,
+                "foundation": v.get("foundation") or []}
+    return {}
+
+
 def _voice_cards_v2(cards: list) -> str:
     """特徴的な口コミ（20261127版）。1枚 =
         区分（色）／見出し／口コミ要約／原文抜粋（灰色の枠）／企画への示唆／出典
@@ -3355,12 +3437,12 @@ def _voice_cards_v2(cards: list) -> str:
 
 def slide6_voices(b: dict) -> str:
     """SLIDE 6「特徴的な口コミ」。"""
-    if b.get("voice_cards"):
+    if _voice_cards_of(b):
         period = b.get("period_label") or ""
         return canvas(
             _hdr(b, "slide6_voices", "6", "特徴的な口コミ",
                  f"分析期間：{period}" if period else ""),
-            body_area(lead("slide6_voices", b) + _voice_cards_v2(b["voice_cards"]),
+            body_area(lead("slide6_voices", b) + _voice_cards_v2(_voice_cards_of(b)),
                       top=T.BODY_TOP_TIGHT, column=True, gap=.9),
             footer(_note(b, "slide6_voices", "")),
         )
@@ -3618,7 +3700,7 @@ def _icon(name: str, size: float = 2.0, color: str = "") -> str:
 
 def _discussion_v2(b: dict) -> str:
     """ディスカッションポイント（20261127版）。左「強化すべき」右「改善すべき」。"""
-    d = b.get("discussion_cards") or {}
+    d = _discussion_of(b)
     cols = (("strengthen", "強化すべきポイント｜既存の魅力を伸ばす", T.ACCENT, T.ACCENT_SOFT),
             ("improve", "改善すべきポイント｜体験のつまずきを解消する", T.INDIGO, T.INDIGO_SOFT))
     out = ""
@@ -3699,7 +3781,7 @@ def _discussion_band(c) -> str:
 
 def slide7_discussion(b: dict) -> str:
     """SLIDE 7「ディスカッションポイント」。docs/design/slide_p12.png。"""
-    if b.get("discussion_cards"):
+    if _discussion_of(b):
         period = b.get("period_label") or ""
         return canvas(
             _hdr(b, "slide7_discussion", "7", "ディスカッションポイント",
@@ -3746,7 +3828,7 @@ def slide_cover(b: dict) -> str:
     """
     from datetime import date  # noqa: PLC0415
 
-    if b.get("deck_cover_style") == "accent":
+    if _flag(b, "deck_cover_style") == "accent":
         # 20261127版の表紙：マゼンタ一面に白文字。日付は左下。
         t = escape(str(b.get("target") or ""))
         d = escape(str(b.get("report_date") or f"{date.today():%Y.%m.%d}"))
@@ -3807,6 +3889,8 @@ def slide_appendix_data(b: dict) -> str:
     数字は全部 bundle から取る（reliability と facility_counts）。
     """
     r = b.get("reliability") or {}
+    if not (r.get("total") or b.get("n_reviews")):
+        return ""                 # 口コミが無ければ示す範囲も無い
     counts = b.get("facility_counts") or []          # [(施設名, 件数), ...]
     target = b.get("target") or ""
     period = b.get("period_label_scope") or b.get("period_label") or ""
@@ -4262,7 +4346,7 @@ _PLAN_COLORS = (("#E8386A", "#FDEBF1"), (T.GOLD, T.GOLD_SOFT),
 
 def _vision_v2(b: dict) -> str:
     """戦略提案（20261127版）。全体まとめ → 4列の表（A・B・C）→ 基盤整備。"""
-    v = b.get("vision_v2") or {}
+    v = _vision_of(b)
     W = ("18.5%", "22.5%", "28%", "1fr")
     grid = f"display:grid;grid-template-columns:{W[0]} {W[1]} {W[2]} {W[3]};"
     overall = escape(str(v.get("overall") or "")).replace("\n", "<br>")
@@ -4346,7 +4430,7 @@ def slide8_vision(b: dict) -> str:
     企画仮説であって、データから自動で決まるものではない。空の枠を出すと
     「まだ考えていない」のか「考えた結果が無い」のか分からなくなる。
     """
-    if b.get("vision_v2"):
+    if _vision_of(b):
         period = b.get("period_label_scope") or b.get("period_label") or ""
         return canvas(
             _hdr(b, "slide8_vision", "8", "戦略提案 ― 施設の未来像 A・B・C",
@@ -4557,23 +4641,26 @@ def deck(b: dict, *, detail: bool = True, extra: bool = False) -> list[str]:
     """
     # デッキが並びを指定していればそれに従う（20261127版のように、
     # 利用部門が仕上げた構成を固定したいとき）。空になるページは落とす。
-    order = b.get("deck_order")
-    if order:
-        return [h for h in (globals()[n](b) for n in order) if h and h.strip()]
+    return [h for h in (globals()[n](b) for n in deck_order(b, detail=detail, extra=extra))
+            if h and h.strip()]
 
-    # 表紙と免責を先頭に置く（2026-11-29）。これまで deck() から漏れていて、
-    # 出力した資料に表紙が無かった。
-    out = [slide_cover(b), slide0_disclaimer(b), slide0_axes(b)]
-    out += [fn(b) for fn in report_slides(detail=detail, extra=extra)]
-    out += [globals()[n](b) for n in OPTIONAL_SLIDES]
-    out += [globals()[n](b) for n in OPTIONAL_TAIL_SLIDES]
-    return [h for h in out if h and h.strip()]
+
+def deck_order(b: dict, *, detail: bool = True, extra: bool = False) -> list[str]:
+    """出すページの関数名を順に返す（20261127版が標準）。
+
+        表紙 → 免責 → 評価軸一覧 → 本編8枚 → 戦略提案 → [NMSI] → APPENDIX
+
+    b["deck_order"] があればそれをそのまま使う。戦略提案と NMSI は中身が
+    無ければ空文字を返すので、deck() の段階で落ちる。
+    """
+    if b.get("deck_order"):
+        return list(b["deck_order"])
+    names = (["slide_cover", "slide0_disclaimer", "slide0_axes"]
+             + [fn.__name__ for fn in report_slides(detail=detail, extra=extra)]
+             + ["slide8_vision", "slide8_nmsi", "slide_appendix_data"])
+    return names
 
 
 def deck_size(b: dict, *, detail: bool = True, extra: bool = False) -> int:
     """描く前に枚数を知りたいとき（設定画面の「全N枚」表示）。"""
-    if b.get("deck_order"):
-        return len(deck(b, detail=detail, extra=extra))
-    n = len(report_slides(detail=detail, extra=extra)) + 3   # 表紙＋免責＋評価軸
-    return n + sum(1 for k in OPTIONAL_SLIDES + OPTIONAL_TAIL_SLIDES
-                   if globals()[k](b).strip())
+    return len(deck(b, detail=detail, extra=extra))

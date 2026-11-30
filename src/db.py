@@ -455,6 +455,7 @@ CREATE TABLE IF NOT EXISTS slide_summary (
     matrix_json TEXT    NOT NULL DEFAULT '{}',
     plans_json  TEXT    NOT NULL DEFAULT '[]',
     foundation_json TEXT NOT NULL DEFAULT '[]',
+    data_json   TEXT    NOT NULL DEFAULT '{}',
     created_at  TEXT    DEFAULT (datetime('now')),
     PRIMARY KEY (facility_id, slide, fact_hash, model)
 );
@@ -505,7 +506,7 @@ def get_conn(db_path: Optional[Path | str] = None):
 TEXT_FOR_ANALYSIS = "COALESCE(r.text_ja, r.text)"
 TEXT_FOR_ANALYSIS_BARE = "COALESCE(text_ja, text)"
 
-_SCHEMA_VERSION = 11
+_SCHEMA_VERSION = 12
 
 
 def _migrate(conn) -> None:
@@ -608,6 +609,15 @@ def _migrate(conn) -> None:
                 conn.execute(_sql)
             except Exception:
                 pass  # 既にカラムがある
+
+    if ver < 12:
+        # 20261127版の形（時間軸の変化点行・口コミカード・ディスカッションの
+        # カード）を保存する汎用の列。形ごとに列を増やさない（2026-11-30）。
+        try:
+            conn.execute("ALTER TABLE slide_summary ADD COLUMN data_json "
+                         "TEXT NOT NULL DEFAULT '{}'")
+        except Exception:
+            pass  # 既にカラムがある
 
     if ver < _SCHEMA_VERSION:
         try:

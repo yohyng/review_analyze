@@ -95,11 +95,12 @@ def test_scope_labels_switch_in_slides(tmp_path):
     # タイトルはデッキに合わせて「市場内ポジション」で固定（2026-11-26）。
     # 比較範囲は見出しの添え書きで示す——固定タイトルのまま選択競合と
     # 比べていると読み違えるため。
-    for html in (slides.slide2_market_position(market),
-                 slides.slide2_market_position(comp)):
-        assert "市場内ポジション" in html
+    # 2026-11-30 から指定競合モードは 20261127版のページ名になる。
+    # ページ名が範囲を言っているので、添え書きは期間だけ。
+    assert "市場内ポジション" in slides.slide2_market_position(market)
     assert "比較範囲：市場内" in slides.slide2_market_position(market)
-    assert "比較範囲：選択競合内" in slides.slide2_market_position(comp)
+    assert "指定競合との比較 1（全体評価）" in slides.slide2_market_position(comp)
+    assert "市場内ポジション" not in slides.slide2_market_position(comp)
     # マーケット傾向の見出しは PDF 準拠の文言。母数のスコープはヘッダ側で示す。
     assert "この市場で評価されやすい指標" in slides.slide2_market_detail(market)
     assert "この市場で課題になりやすい指標" in slides.slide2_market_detail(comp)
@@ -202,6 +203,7 @@ def test_slide3_columns_are_self_peers_and_average(tmp_path):
         conn, "target", matrix, None, None,
         peers_override=["peer1", "peer2", "peer3"],
     )
+    b.update(slides.LEGACY_DECK)   # 旧形式の見た目を確かめるテスト
     html = slides.slide3_competitor_compare(b)
 
     assert f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較" in html

@@ -243,7 +243,8 @@ def test_slide9_is_absent_when_there_are_no_reviews(tmp_path):
     b = _bundle(tmp_path, [])
     assert b["reliability"]["total"] == 0
     assert slides.slide9_data_quality(b) == ""
-    assert slides.deck_size(b) == 11   # 表紙＋免責＋評価軸を含む
+    assert slides.slide_appendix_data(b) == ""   # APPENDIX も出さない
+    assert slides.deck_size(b) == 11   # 表紙＋免責＋評価軸＋本編8
 
 
 def test_slide9_shows_the_funnel_and_the_language_mix(tmp_path):

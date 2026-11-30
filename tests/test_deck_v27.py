@@ -32,7 +32,7 @@ def test_title_override_and_period_only_meta():
            deck_meta_period_only=True)
     h = slides._hdr(b, "slide4_timeline", "4", "時間軸分析", "比較範囲：市場内")
     assert "時間軸分析（改）" in h
-    assert "分析期間： 2023/11 〜 2026/11" in h
+    assert "分析期間：2023/11〜2026/11" in h
     assert "比較範囲" not in h
 
 
@@ -95,3 +95,20 @@ def test_appendix_numbers_come_from_the_bundle():
 def test_accent_cover():
     html = slides.slide_cover(_b(deck_cover_style="accent", report_date="2026.11.27"))
     assert "2026.11.27" in html and "β版" in html and "デモ館" in html
+
+
+def test_standard_titles_only_in_competitor_mode():
+    """市場全体と比べるモードで「指定競合との比較」と書かない。"""
+    comp = slides._hdr(_b(comparison_scope="competitor"), "slide2_market_position",
+                       "2", "市場内ポジション")
+    market = slides._hdr(_b(comparison_scope="market"), "slide2_market_position",
+                         "2", "市場内ポジション")
+    assert "指定競合との比較 1（全体評価）" in comp
+    assert "市場内ポジション" in market and "指定競合" not in market
+
+
+def test_page1_keeps_its_own_period():
+    """施設・基本情報は対象施設だけの期間。比較施設の期間に置き換えない。"""
+    h = slides._hdr(_b(period_label_scope="2021/1〜2026/5"), "slide1_facility_info",
+                    "1", "施設・基本情報", "分析期間：2024/3〜2024/9")
+    assert "2024/3〜2024/9" in h and "2021/1" not in h

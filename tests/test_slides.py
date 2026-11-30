@@ -154,6 +154,7 @@ def test_stars_clamp_out_of_range_ratings():
 # --------------------------------------------------------------------------- #
 def test_slide1_has_all_four_panels(tmp_path):
     b = _bundle(tmp_path)
+    b.update(slides.LEGACY_DECK)   # 旧形式（同カテゴリの見出し）を確かめる
     b.update(address="東京都○○区", open_year="2015年4月",
              floor_area="28,500㎡", category="ファミリー向け商業施設")
     html = slides.slide1_facility_info(b)
@@ -203,6 +204,7 @@ def test_summary_says_not_computed_without_a_score():
 
 def test_slide1_lists_up_to_five_peers(tmp_path):
     b = _bundle(tmp_path, n_peers=5)
+    b.update(slides.LEGACY_DECK)   # 旧形式（同カテゴリの見出し）を確かめる
     html = slides.slide1_facility_info(b)
     for i in range(5):
         assert f"peer{i}" in html
@@ -497,6 +499,7 @@ def test_heatmap_rows_are_sorted_by_the_target_score(tmp_path):
 
 def test_slide3_has_chart_heatmap_and_diff_panels(tmp_path):
     b = _bundle(tmp_path, n_peers=4)
+    b.update(slides.LEGACY_DECK)   # 旧形式の見た目を確かめるテスト
     html = slides.slide3_competitor_compare(b)
     for t in ("指定競合との比較", slides._lead_text("slide3_competitor_compare", b),
               f"主要{len(topic_score.DRIVER_TOPICS)}指標の比較", "施設別スコアヒートマップ",
@@ -525,6 +528,7 @@ def test_slide3_diff_values_are_five_point_scale(tmp_path):
 
 def test_slide3_detail_has_map_and_trend(tmp_path):
     b = _bundle(tmp_path, n_peers=4)
+    b.update(slides.LEGACY_DECK)   # 旧形式の見た目を確かめるテスト
     html = slides.slide3_competitor_detail(b)
     assert "総合体験評価マッピング" in html and "指定競合の傾向" in html
     assert "（詳細）" in html
@@ -734,6 +738,7 @@ def test_slide5_renders_radar_tables_and_summary(tmp_path):
 
 def test_slide5_detail_lists_every_space_axis(tmp_path):
     b = _bundle(tmp_path, n_peers=4)
+    b.update(slides.LEGACY_DECK)   # 旧形式の見た目を確かめるテスト
     html = slides.slide5_space_detail(b)
     assert "空間体験分析" in html and "（詳細）" in html
     # 見出しの件数は軸の数から出す（直書きすると原典の増減でずれる）
@@ -1892,6 +1897,7 @@ def test_cover_separates_the_output_date_from_the_data_period(tmp_path):
     """作成日と集計期間を混同させない。別の行に出す。"""
     from datetime import date
     b = _bundle(tmp_path, n_peers=4)
+    b.update(slides.LEGACY_DECK)   # 旧形式の見た目を確かめるテスト
     html = slides.slide_cover(b)
     assert f"作成日：{date.today():%Y.%m.%d}" in html
     assert "口コミ収集期間" in html
@@ -1942,3 +1948,13 @@ def test_vision_name_breaks_where_intended(tmp_path):
     b["slide_summaries"] = v
     html = slides.slide8_vision(b)
     assert "上<br>下" in html
+
+
+
+def test_competitor_mode_peer_panel_says_they_were_chosen(tmp_path):
+    """指定競合モードで「同カテゴリの類似施設」と書かない（選んだ施設なので）。"""
+    b = _bundle(tmp_path, n_peers=4)
+    b["comparison_scope"] = "competitor"
+    html = slides.slide1_facility_info(b)
+    assert "同カテゴリの類似施設" not in html
+    assert "比較対象施設（指定した" in html

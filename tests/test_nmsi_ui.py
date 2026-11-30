@@ -127,13 +127,16 @@ def test_deck_is_unchanged_when_nmsi_was_never_computed(tmp_path):
     b = _bundle_with_nmsi(tmp_path)
     assert b["nmsi"] is None
 
-    # 先頭2枚は表紙と免責（2026-11-29 に deck へ追加）
+    # 標準構成（20261127版）：表紙・免責・評価軸一覧 → 本編8枚 → APPENDIX。
+    # 戦略提案は生成が無いので出ない。NMSI も未計算なので出ない。
     fixed = [slides.slide_cover(b), slides.slide0_disclaimer(b),
-             slides.slide0_axes(b)]   # 評価軸一覧（2026-11-30）
+             slides.slide0_axes(b)]
     fixed += [fn(b) for fn in slides.report_slides()]
+    # この fixture は口コミ0件なので APPENDIX も出ない
+    assert slides.slide_appendix_data(b) == ""
     assert slides.deck(b) == fixed
-    assert len(slides.deck(b)) == 11        # 表紙＋免責＋評価軸＋8
-    assert len(slides.deck(b, detail=False)) == 9   # 表紙＋免責＋評価軸＋6
+    assert len(slides.deck(b)) == 11        # 3＋8
+    assert len(slides.deck(b, detail=False)) == 9   # 3＋6
     assert slides.deck_size(b) == 11
 
 
@@ -145,11 +148,13 @@ def test_deck_gains_one_slide_when_nmsi_exists(tmp_path, monkeypatch):
     assert b["nmsi"] and b["nmsi"]["nmsi"] == 72.4
 
     d = slides.deck(b)
-    assert len(d) == 12      # 表紙＋免責＋評価軸＋9
+    assert len(d) == 12      # 3＋8＋NMSI（口コミ0件なので APPENDIX は無し）
     assert slides.deck_size(b) == 12
-    # 先頭10枚は未計算のときと同じ
-    # 表紙＋免責のあとの10枚は、追加スライドの有無で変わらない
+    # 本編8枚は NMSI の有無で変わらない
     assert d[3:11] == [fn(b) for fn in slides.report_slides()]
+    # NMSI は APPENDIX の直前に置く並び
+    order = slides.deck_order(b)
+    assert order.index("slide8_nmsi") == order.index("slide_appendix_data") - 1
 
     last = d[-1]
     assert "72.4" in last and "高満足" in last

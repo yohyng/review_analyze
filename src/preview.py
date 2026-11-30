@@ -78,7 +78,8 @@ _SUMMARY_JSON_COLS = (("bullets_json", "bullets", list),
                       ("peers_json", "peers", list),
                       ("matrix_json", "matrix", dict),
                       ("plans_json", "plans", list),
-                      ("foundation_json", "foundation", list))
+                      ("foundation_json", "foundation", list),
+                      ("data_json", "data", dict))
 
 
 def _slide_summaries(conn, target: str) -> dict:
@@ -110,6 +111,10 @@ def _slide_summaries(conn, target: str) -> dict:
             except Exception:
                 val = None
             rec[key] = val if isinstance(val, kind) else kind()
+        # 形ごとの中身（points / cards など）は上の階層に展開する。
+        # 描画側は b["slide_summaries"][slide]["points"] のように読む。
+        for k, v in (rec.pop("data", None) or {}).items():
+            rec.setdefault(k, v)
         out[g("slide", 0)] = rec
     return out
 
@@ -126,6 +131,39 @@ def _topic_shifts(conn, facility_id, change_points) -> dict:
     except Exception:
         return {}
     return {ym: ms.as_facts() for ym, ms in got.items()}
+
+
+def _facility_counts(conn, names: list) -> list:
+    """[(施設名, 口コミ件数), ...]。並びは渡した順（対象施設が先頭）。"""
+    out = []
+    for n in names:
+        try:
+            row = conn.execute(
+                "SELECT COUNT(*) FROM review r JOIN facility f ON f.id = r.facility_id "
+                "WHERE f.name = ?", (n,)).fetchone()
+            out.append((n.replace("　", " "), int(row[0] if row else 0)))
+        except Exception:
+            continue
+    return out
+
+
+def _data_range(conn, names: list) -> str:
+    """「2023/11/20 ～ 2026/11/19」。分からなければ空文字。"""
+    if not names:
+        return ""
+    ph = ",".join("?" * len(names))
+    try:
+        row = conn.execute(
+            f"SELECT MIN(r.review_date), MAX(r.review_date) FROM review r "
+            f"JOIN facility f ON f.id = r.facility_id "
+            f"WHERE f.name IN ({ph}) AND r.review_date IS NOT NULL AND r.review_date != ''",
+            names).fetchone()
+    except Exception:
+        return ""
+    if not row or not row[0] or not row[1]:
+        return ""
+    fmt = lambda d: str(d)[:10].replace("-", "/")
+    return f"{fmt(row[0])} ～ {fmt(row[1])}"
 
 
 def _review_evidence(conn, target: str):
@@ -524,6 +562,9 @@ def build_bundle(
         #   専用**で画面には出さない。指標スコアだけでは具体を書けないため
         #   （2026-11-29。8枚目の未来像が指標名の言い換えになっていた）。
         "review_evidence": _review_evidence(conn, target),
+        # APPENDIX（20261127版）。対象→比較施設の順の件数と、収集期間（日単位）。
+        "facility_counts": _facility_counts(conn, [target] + list(peer_valid)),
+        "data_range": _data_range(conn, [target] + list(peer_valid)),
         "voices": voices_result,
         "issues": _issues,
         "actions": _actions,
