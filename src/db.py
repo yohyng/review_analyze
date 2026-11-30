@@ -728,7 +728,7 @@ def review_texts_by_facility(conn, names: Iterable[str]) -> dict[str, list[str]]
         return {}
     ph = ",".join("?" * len(names))
     rows = conn.execute(
-        f"""SELECT f.name, COALESCE(r.text_ja, r.text) FROM review r
+        f"""SELECT f.name, COALESCE(r.text_ja, r.text) AS text FROM review r
             JOIN facility f ON f.id = r.facility_id
             WHERE f.name IN ({ph}) AND r.text IS NOT NULL AND r.text != ''""",
         tuple(names),

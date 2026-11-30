@@ -26,7 +26,7 @@ MODEL_FALLBACK = "gemini-1.5-flash"
 # スライド名 → 人が読む見出し。プロンプトに文脈として渡す。
 SLIDE_TITLES = {
     "slide2_market_position": "市場内ポジション（順位・強み弱みTOP3）",
-    "slide2_market_detail": "市場内ポジション詳細（22観点のスコアとマッピング）",
+    "slide2_market_detail": "市場内ポジション詳細（全観点のスコアとマッピング）",
     "slide3_competitor_compare": "選択競合との比較（指標別の折れ線とヒートマップ）",
     "slide3_competitor_detail": "選択競合との比較 詳細",
     "slide4_timeline": "時間軸分析（口コミ数と評価の推移・変化点）",

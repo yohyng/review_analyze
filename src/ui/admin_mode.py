@@ -15,6 +15,13 @@ import os
 import tempfile
 import time
 from html import escape
+
+
+def _n_topics() -> int:
+    """評価軸の数。**固定値を書かない**（22→25 のときに文面が取り残された）。"""
+    from src import topic_score  # noqa: PLC0415
+
+    return len(topic_score.DEFAULT_TOPICS)
 from pathlib import Path
 
 import pandas as pd
@@ -1025,8 +1032,8 @@ def render():
         _html(
             '<p class="vb-sub">来場体験を7フェーズ（来訪前／到着／展示／体験／'
             'ショー交流／飲食物販／退出振り返り）に分けて、口コミの文ごとの感情から'
-            '満足度を 0〜100 で出します。22観点スコアとは<b>別の指標</b>で、'
-            '同じ5点満点ではないため直接は比べられません。</p>'
+            f'満足度を 0〜100 で出します。{_n_topics()}観点スコアとは'
+            '<b>別の指標</b>で、同じ5点満点ではないため直接は比べられません。</p>'
         )
 
         _names = analysis.facility_names(conn)

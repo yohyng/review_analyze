@@ -225,7 +225,7 @@ def symbolic_ranking(reviews, tfidf_keywords, top_k: int = 5) -> list[dict]:
 # --------------------------------------------------------------------------- #
 def _fetch_reviews(conn: sqlite3.Connection, facility_name: str) -> list[str]:
     rows = conn.execute(
-        """SELECT COALESCE(r.text_ja, r.text) FROM review r
+        """SELECT COALESCE(r.text_ja, r.text) AS text FROM review r
            JOIN facility f ON f.id = r.facility_id
            WHERE f.name = ? AND r.text IS NOT NULL AND r.text != ''""",
         (facility_name,),
@@ -235,7 +235,7 @@ def _fetch_reviews(conn: sqlite3.Connection, facility_name: str) -> list[str]:
 
 def _fetch_all_reviews(conn: sqlite3.Connection) -> dict[str, list[str]]:
     rows = conn.execute(
-        """SELECT f.name, COALESCE(r.text_ja, r.text) FROM review r
+        """SELECT f.name, COALESCE(r.text_ja, r.text) AS text FROM review r
            JOIN facility f ON f.id = r.facility_id
            WHERE r.text IS NOT NULL AND r.text != ''""",
     ).fetchall()
@@ -249,7 +249,7 @@ def _rated_samples(
     conn: sqlite3.Connection, facility_name: str
 ) -> tuple[list[str], list[str]]:
     rows = conn.execute(
-        """SELECT COALESCE(r.text_ja, r.text), r.rating FROM review r
+        """SELECT COALESCE(r.text_ja, r.text) AS text, r.rating FROM review r
            JOIN facility f ON f.id = r.facility_id
            WHERE f.name = ? AND r.text IS NOT NULL AND r.text != ''
            ORDER BY r.rating DESC NULLS LAST""",
