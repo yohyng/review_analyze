@@ -128,11 +128,12 @@ def test_deck_is_unchanged_when_nmsi_was_never_computed(tmp_path):
     assert b["nmsi"] is None
 
     # 先頭2枚は表紙と免責（2026-11-29 に deck へ追加）
-    fixed = [slides.slide_cover(b), slides.slide0_disclaimer(b)]
+    fixed = [slides.slide_cover(b), slides.slide0_disclaimer(b),
+             slides.slide0_axes(b)]   # 評価軸一覧（2026-11-30）
     fixed += [fn(b) for fn in slides.report_slides()]
     assert slides.deck(b) == fixed
     assert len(slides.deck(b)) == 11        # 表紙＋免責＋評価軸＋8
-    assert len(slides.deck(b, detail=False)) == 8   # 表紙＋免責＋6
+    assert len(slides.deck(b, detail=False)) == 9   # 表紙＋免責＋評価軸＋6
     assert slides.deck_size(b) == 11
 
 
