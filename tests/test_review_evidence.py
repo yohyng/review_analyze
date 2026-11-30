@@ -77,15 +77,23 @@ def test_excerpts_prefer_something_with_content(conn):
     assert all(len(e) > 10 for e in got), got
 
 
-def test_the_same_review_is_not_quoted_for_several_terms(conn):
-    """長い口コミは上位語をいくつも含む。同じ本文が並ぶと材料が薄く見える。"""
+def test_a_fresh_review_is_preferred_over_one_already_quoted(conn):
+    """長い口コミは上位語をいくつも含む。別の候補があるならそちらを使う。
+
+    使い回しを完全に禁じると、口コミの種類が少ない施設で抜粋が空になる
+    （下のテスト）。**別の候補があるときに限って避ける。**
+    """
     both = "プラネタリウムと展示のどちらも楽しめる、満足度の高い科学館でした"
     _add(conn, [(5, both)] * 5
          + [(5, "プラネタリウムの生解説がとてもよかったです")] * 5
          + [(5, "展示の数が多く、半日では回りきれませんでした")] * 5)
     ev = rev.build(conn, "デモ館", min_hits=3, per_term=1)
-    quoted = [e for t in ev.terms for e in t.excerpts]
-    assert len(quoted) == len(set(quoted))
+    hit = {t.term: t.excerpts for t in ev.terms}
+    # 両方に同じ本文を使わない。どちらが both を取るかは長さ順で決まる
+    # （中身のあるものを優先するため）ので、そこは問わない。
+    assert hit["プラネタリウム"] != hit["展示"]
+    assert both in (hit["プラネタリウム"] + hit["展示"])
+    assert len({*hit["プラネタリウム"], *hit["展示"]}) == 2
 
 
 def test_rare_terms_are_not_passed(conn):
@@ -95,14 +103,46 @@ def test_rare_terms_are_not_passed(conn):
     assert "展示" in terms and "ヘリポート" not in terms
 
 
-def test_foreign_language_reviews_are_not_quoted(conn):
-    """日本語以外の本文を引用に出さない（分析からは既に除外している）。"""
-    _add(conn, [(5, "The planetarium was great and the exhibits were fun")] * 5
-         + [(5, "プラネタリウムと展示がとてもよかったです")] * 5)
+def test_a_translated_review_is_quoted_in_japanese(conn):
+    """日本語以外の口コミも対象にする。訳があればその訳を引く。
+
+    2026-11-30 に方針を変えた。以前は言語で引用から外していたが、
+    それは「対象にしない」ことだった。translate.py が text_ja に訳を
+    入れるので、引用はそこから出す。
+    """
+    _add(conn, [(5, "The planetarium was great and the exhibits were fun")] * 5)
+    conn.execute("UPDATE review SET text_lang='foreign', "
+                 "text_ja='プラネタリウムが素晴らしく、展示も楽しめました'")
+    conn.commit()
+
+    ev = rev.build(conn, "デモ館", min_hits=3)
+    hit = {t.term: t for t in ev.terms}
+    assert "プラネタリウム" in hit
+    assert hit["プラネタリウム"].excerpts == [
+        "プラネタリウムが素晴らしく、展示も楽しめました"]
+
+
+def test_an_untranslated_foreign_review_is_still_quoted(conn):
+    """訳が無ければ原文を引く。黙って落とさない。"""
+    body = "The planetarium was great and the exhibits were fun"
+    _add(conn, [(5, body)] * 5)
+    conn.execute("UPDATE review SET text_lang='foreign'")
+    conn.commit()
+
+    ev = rev.build(conn, "デモ館", min_hits=3)
+    quoted = [e for t in ev.terms for e in t.excerpts]
+    assert body in quoted
+
+
+def test_reviews_with_nothing_to_say_are_not_quoted(conn):
+    """「👍」のような実質無内容のものは引用に出さない。"""
+    _add(conn, [(5, "👍")] * 5 + [(5, "プラネタリウムと展示がよかったです")] * 5)
+    conn.execute("UPDATE review SET text_lang='symbols' WHERE text='👍'")
+    conn.commit()
+
     ev = rev.build(conn, "デモ館", min_hits=3)
     for t in ev.terms:
-        for e in t.excerpts:
-            assert "planetarium" not in e.lower(), e
+        assert "👍" not in t.excerpts
 
 
 def test_no_reviews_gives_an_empty_evidence(conn):
@@ -130,3 +170,19 @@ def test_unknown_terms_catches_a_topic_we_never_passed(conn):
 
     bad = "「VRシアター」と「プラネタリウム」が人気。"
     assert rev.unknown_terms(bad, ev) == ["VRシアター"]
+
+
+def test_a_term_still_gets_an_excerpt_when_reviews_are_all_the_same(conn):
+    """口コミの種類が少ない施設で、後ろの語の抜粋が空にならないこと。
+
+    重複排除を絶対にすると、同じ本文が複数の語に該当する施設では
+    最初の語が1件を取り、残りの語が全部空になる。
+    """
+    body = "プラネタリウムの座席が足りず、整理券を取れなかった。"
+    _add(conn, [(3, body)] * 5)
+    ev = rev.build(conn, "デモ館", min_hits=3)
+    assert ev.terms
+    for t in ev.terms:
+        # 候補が1種類しか無いので、全部の語が同じ本文を引く。
+        # **空にはしない。** ただし同じ語の中で重複もさせない。
+        assert t.excerpts == [body], t.term

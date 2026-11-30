@@ -1156,6 +1156,29 @@ def _analysis_worker(prog: dict) -> None:
         all_names = prog["_all_names"]
         pkey  = prog["_prof_key"]
 
+        # ②-b  日本語以外の本文を和訳する。**ここより後ろの全部が影響を
+        #      受けるので、スコア計算より前に通す。** 英語の本文をそのまま
+        #      解析すると、トピックも感情も日本語の辞書に当たらず中立(50点)
+        #      として数えられ、件数には入るのでスコアを50へ引っ張る
+        #      （同じ内容で日本語28.9 / 英語50.0 と実測）。
+        #      訳は text_ja に残るので2回目以降は課金されない。
+        #      言語判定だけは通信しないので、キーが無くても通す。
+        try:
+            from src import translate as _tr  # noqa: PLC0415
+
+            _mark(prog, "口コミの言語判定・和訳")
+            _trres = _tr.run(
+                tconn, akey or "", facility_name=tgt,
+                progress_cb=lambda i, n: prog.update(
+                    detail=f"日本語以外の口コミを和訳中（{i}/{n}）"))
+            if _trres.translated:
+                prog["detail"] = f"{_trres.translated} 件を和訳しました"
+            ss_out["an_translate"] = {
+                "needed": _trres.needed, "translated": _trres.translated,
+                "failed": _trres.failed, "error": _trres.error}
+        except Exception:
+            pass        # 訳せなくても原文で分析は続ける
+
         # ③-a  テキストプロファイル（session_state → DBキャッシュ → build_profile）
         _mark(prog, "テキストプロファイル")
         prog["step"] = 2

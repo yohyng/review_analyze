@@ -130,7 +130,7 @@ def compute_and_store(conn: sqlite3.Connection, facility_id: int) -> int:
     from . import db  # local import to avoid circular dependency
 
     rows = conn.execute(
-        """SELECT rating, text FROM review
+        """SELECT rating, COALESCE(text_ja, text) FROM review
            WHERE facility_id = ? AND text IS NOT NULL AND text != ''""",
         (facility_id,),
     ).fetchall()

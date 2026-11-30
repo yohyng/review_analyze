@@ -33,7 +33,7 @@ def sentence_frame(conn, facility_name: str) -> pd.DataFrame:
     """
     rows = conn.execute(
         """
-        SELECT r.review_id, r.text, r.rating
+        SELECT r.review_id, COALESCE(r.text_ja, r.text) AS text, r.rating
         FROM review r
         JOIN facility f ON f.id = r.facility_id
         WHERE f.name = ? AND r.text IS NOT NULL AND TRIM(r.text) != ''

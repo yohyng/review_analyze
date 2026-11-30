@@ -71,7 +71,8 @@ class MonthShifts:
 def _reviews_by_month(conn, facility_id: int) -> dict:
     """{'YYYY-MM': [本文, ...]}。日本語以外も含む（言及率の分母を揃える）。"""
     rows = conn.execute(
-        "SELECT strftime('%Y-%m', review_date) AS ym, text FROM review "
+        "SELECT strftime('%Y-%m', review_date) AS ym, "
+        "COALESCE(text_ja, text) AS text FROM review "
         "WHERE facility_id = ? AND text IS NOT NULL AND text != '' "
         "AND review_date IS NOT NULL",
         (facility_id,),

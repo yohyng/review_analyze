@@ -327,6 +327,14 @@ CREATE TABLE IF NOT EXISTS review (
     likes               INTEGER,
     owner_response      TEXT,
     owner_response_date TEXT,
+    -- 日本語以外の本文の和訳（src/translate.py が入れる）。日本語なら NULL。
+    --   **分析は text ではなく COALESCE(text_ja, text) を読む。** 英語の
+    --   本文をそのまま解析すると、トピックも感情も日本語の辞書に当たらず、
+    --   中立(50点)として数えられる。件数には入るのでスコアを50へ引っ張る。
+    text_ja             TEXT,
+    -- language_of() の結果（'ja'/'mixed'/'foreign'/'symbols'/'empty'）。
+    --   判定済みの印も兼ねる。NULL なら未判定。
+    text_lang           TEXT,
     UNIQUE(facility_id, review_id)
 );
 
@@ -491,7 +499,13 @@ def get_conn(db_path: Optional[Path | str] = None):
 
 
 # Bump when adding an ALTER-based migration in _migrate() below.
-_SCHEMA_VERSION = 10
+# 分析が読むべき本文。**生の text を直接読まないこと。**
+#   日本語以外の本文は text_ja に和訳が入る。訳が無ければ原文に落ちる。
+#   引用や言語構成の集計は原文（text）を読む。
+TEXT_FOR_ANALYSIS = "COALESCE(r.text_ja, r.text)"
+TEXT_FOR_ANALYSIS_BARE = "COALESCE(text_ja, text)"
+
+_SCHEMA_VERSION = 11
 
 
 def _migrate(conn) -> None:
@@ -579,6 +593,17 @@ def _migrate(conn) -> None:
                      "TEXT NOT NULL DEFAULT '[]'",
                      "ALTER TABLE slide_summary ADD COLUMN foundation_json "
                      "TEXT NOT NULL DEFAULT '[]'"):
+            try:
+                conn.execute(_sql)
+            except Exception:
+                pass  # 既にカラムがある
+
+    if ver < 11:
+        # 日本語以外の本文を和訳して分析に乗せる（2026-11-30）。
+        # それまでは件数に入るのに中立として数えられ、スコアを50へ
+        # 引っ張っていた（同じ内容で日本語28.9 / 英語50.0 と実測）。
+        for _sql in ("ALTER TABLE review ADD COLUMN text_ja TEXT",
+                     "ALTER TABLE review ADD COLUMN text_lang TEXT"):
             try:
                 conn.execute(_sql)
             except Exception:
@@ -703,7 +728,7 @@ def review_texts_by_facility(conn, names: Iterable[str]) -> dict[str, list[str]]
         return {}
     ph = ",".join("?" * len(names))
     rows = conn.execute(
-        f"""SELECT f.name, r.text FROM review r
+        f"""SELECT f.name, COALESCE(r.text_ja, r.text) FROM review r
             JOIN facility f ON f.id = r.facility_id
             WHERE f.name IN ({ph}) AND r.text IS NOT NULL AND r.text != ''""",
         tuple(names),

@@ -314,7 +314,7 @@ def extract(reviews: list, facility: str, *, per_facility: int = MAX_PER_FACILIT
 
 def extract_from_db(conn, facility: str, **kw) -> list:
     rows = conn.execute(
-        "SELECT r.text FROM review r JOIN facility f ON f.id = r.facility_id "
+        "SELECT COALESCE(r.text_ja, r.text) AS text FROM review r JOIN facility f ON f.id = r.facility_id "
         "WHERE f.name = ? AND r.text IS NOT NULL AND TRIM(r.text) != ''",
         (facility,),
     ).fetchall()

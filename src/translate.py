@@ -1,0 +1,169 @@
+"""日本語以外の口コミ本文を和訳して、分析に乗せる。
+
+■ なぜ必要か
+  トピック判定は日本語キーワードとの TF-IDF 類似度、感情値は日本語の
+  ポジ／ネガ語リストで出している。英語の本文はどちらにも当たらないので、
+  **中立(50点)・トピックなし**として扱われる。しかも件数には入るので、
+  施設のスコアを 50 へ引っ張る。実測（2026-11-30）:
+
+      「スタッフの対応がひどく、とても不快だった。二度と行きたくない。」
+        → 加重 28.9
+      同じ内容の英語
+        → 加重 50.0（中立）
+
+  除外すれば分母から消えるが、それは「対象にしない」ということ。
+  **訳して対象にする**のがここの方針。
+
+■ やること
+  1. 全件に language_of() を入れる（**通信しない。無料**）。
+  2. 日本語以外の本文だけを LLM で和訳し、text_ja に保存する。
+
+  判定済みの印は text_lang なので、2回目以降は未判定ぶんしか見ない。
+  訳した本文は text_ja に残るので、**同じ口コミを2回訳すことはない**。
+
+■ 残すもの
+  原文（text）は書き換えない。引用は原文を正とし、言語構成の集計
+  （reliability）も原文を見る。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# 1回のリクエストで訳す件数。多すぎると出力が途中で切れる。
+BATCH = 10
+
+# 訳す対象の言語。'symbols'（「👍」など）と 'empty' は訳す中身が無い。
+TRANSLATABLE = ("foreign", "mixed")
+
+# 1件あたりの上限。これより長い本文は切ってから渡す（訳も同じ長さに収まる）。
+MAX_CHARS = 1200
+
+
+@dataclass
+class Result:
+    scanned: int = 0        # language_of を入れた件数
+    needed: int = 0         # 訳が必要と判定された件数
+    translated: int = 0
+    failed: int = 0
+    error: str = ""
+
+    def __bool__(self) -> bool:
+        return not self.error
+
+
+PROMPT = """次の口コミを日本語に訳してください。
+
+- **訳すだけ。** 要約・補足・意見を加えないこと。
+- 原文に無い情報を足さないこと。
+- 固有名詞（施設名・展示名・地名）はそのまま、または一般的な日本語表記に
+  するだけにとどめること。
+- すでに日本語の部分はそのまま残すこと。
+- 絵文字や記号はそのまま残すこと。
+- 訳せない部分は原文のまま残すこと。
+
+口コミ:
+{items}
+
+次のJSONだけを返してください。id は入力のものをそのまま使うこと。
+{{"translations": [{{"id": 1, "ja": "..."}}]}}"""
+
+
+def mark_languages(conn) -> int:
+    """language_of を未判定の行に入れる。**通信しない。**"""
+    from . import reliability  # noqa: PLC0415
+
+    rows = conn.execute(
+        "SELECT id, text FROM review WHERE text_lang IS NULL").fetchall()
+    n = 0
+    for r in rows:
+        g = (lambda k, i: r[k] if not isinstance(r, tuple) else r[i])
+        lang = reliability.language_of(g("text", 1) or "")
+        conn.execute("UPDATE review SET text_lang = ? WHERE id = ?",
+                     (lang, g("id", 0)))
+        n += 1
+    if n:
+        conn.commit()
+    return n
+
+
+def pending(conn, facility_name: str | None = None) -> list:
+    """訳が必要でまだ訳していない行を [(id, text), ...] で返す。"""
+    ph = ",".join("?" * len(TRANSLATABLE))
+    sql = ("SELECT r.id, r.text FROM review r "
+           "JOIN facility f ON f.id = r.facility_id "
+           f"WHERE r.text_lang IN ({ph}) AND r.text_ja IS NULL "
+           "AND r.text IS NOT NULL AND r.text != ''")
+    args: list = list(TRANSLATABLE)
+    if facility_name:
+        sql += " AND f.name = ?"
+        args.append(facility_name)
+    rows = conn.execute(sql, tuple(args)).fetchall()
+    out = []
+    for r in rows:
+        g = (lambda k, i: r[k] if not isinstance(r, tuple) else r[i])
+        out.append((g("id", 0), g("text", 1)))
+    return out
+
+
+def _translate_batch(rows: list, api_key: str) -> tuple[dict, str]:
+    """[(id, text), ...] → ({id: 訳}, エラー)。"""
+    from . import llm  # noqa: PLC0415
+
+    items = "\n".join(
+        f'{{"id": {rid}, "text": {text[:MAX_CHARS]!r}}}' for rid, text in rows)
+    data, err = llm.call_json(PROMPT.format(items=items), api_key,
+                              max_tokens=400 * len(rows) + 400,
+                              temperature=0.0)
+    if err or not isinstance(data, dict):
+        return {}, (err or "想定外の応答")
+    want = {rid for rid, _ in rows}
+    out = {}
+    for got in (data.get("translations") or []):
+        if not isinstance(got, dict):
+            continue
+        try:
+            rid = int(got.get("id", -1))
+        except (TypeError, ValueError):
+            continue
+        ja = str(got.get("ja") or "").strip()
+        # **知らない id は捨てる。** 別の口コミに訳を書き込ませない。
+        if rid in want and ja:
+            out[rid] = ja
+    return out, ""
+
+
+def run(conn, api_key: str, *, facility_name: str | None = None,
+        batch: int = BATCH, progress_cb=None) -> Result:
+    """未判定に言語を入れ、日本語以外を訳して保存する。
+
+    api_key が無ければ判定だけ行う（判定は無料なので、キーが無くても
+    「何件が訳待ちか」は分かる）。
+    """
+    res = Result()
+    try:
+        res.scanned = mark_languages(conn)
+    except Exception as e:
+        res.error = f"言語判定に失敗: {e}"
+        return res
+
+    rows = pending(conn, facility_name)
+    res.needed = len(rows)
+    if not rows or not api_key:
+        return res
+
+    for i in range(0, len(rows), batch):
+        chunk = rows[i:i + batch]
+        if progress_cb:
+            progress_cb(min(i + len(chunk), len(rows)), len(rows))
+        got, err = _translate_batch(chunk, api_key)
+        if err:
+            res.failed += len(chunk)
+            res.error = err
+            continue
+        for rid, ja in got.items():
+            conn.execute("UPDATE review SET text_ja = ? WHERE id = ?",
+                         (ja, rid))
+        res.translated += len(got)
+        res.failed += len(chunk) - len(got)
+        conn.commit()
+    return res

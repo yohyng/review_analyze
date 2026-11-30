@@ -27,9 +27,11 @@ EXCERPTS_PER_TERM = 2   # 語ごとの抜粋件数
 EXCERPT_CHARS = 90      # 抜粋の長さ。文の切れ目があればそこで切る
 MIN_HITS = 5            # この件数未満の語は渡さない（1〜2件のぶれを拾わない）
 
-# 抜粋を選ぶときに外す言語。日本語以外の本文を引用に出さない
-# （分析からは既に除外しているが、引用には出てしまっていた）。
-_QUOTE_LANGS = ("ja", "mixed")
+# 抜粋に出さない言語。訳す中身が無いものだけを外す。
+#   日本語以外の本文は translate.py が text_ja に和訳を入れるので、
+#   **言語で除外しない。** 訳が無ければ原文をそのまま引く。
+#   除外すると「対象にしない」ことになる（2026-11-30 に方針変更）。
+_SKIP_LANGS = ("symbols", "empty")
 
 
 @dataclass
@@ -99,15 +101,15 @@ def clip(text: str, limit: int = EXCERPT_CHARS) -> str:
 
 def _rows(conn, facility_name: str) -> list:
     rows = conn.execute(
-        "SELECT r.rating, r.text FROM review r "
-        "JOIN facility f ON f.id = r.facility_id "
+        "SELECT r.rating, COALESCE(r.text_ja, r.text) AS body, r.text_lang "
+        "FROM review r JOIN facility f ON f.id = r.facility_id "
         "WHERE f.name = ? AND r.text IS NOT NULL AND r.text != ''",
         (facility_name,),
     ).fetchall()
     out = []
     for r in rows:
         g = (lambda k, i: r[k] if not isinstance(r, tuple) else r[i])
-        out.append((g("rating", 0), g("text", 1)))
+        out.append((g("rating", 0), g("body", 1), g("text_lang", 2) or ""))
     return out
 
 
@@ -122,14 +124,14 @@ def build(conn, facility_name: str, *, top: int = TOP_TERMS,
         return Evidence()
 
     total = len(rows)
-    rated = [float(r) for r, _ in rows if r is not None]
+    rated = [float(r) for r, _, _ in rows if r is not None]
     overall = sum(rated) / len(rated) if rated else None
 
     # 語 → [(rating, text), ...]。1本文内の重複は数えない（言及率）。
     hits: dict = {}
-    for rating, text in rows:
+    for rating, text, lang in rows:
         for term in set(text_analysis.topic_terms(text)):
-            hits.setdefault(term, []).append((rating, text))
+            hits.setdefault(term, []).append((rating, text, lang))
 
     ranked = sorted(hits.items(), key=lambda kv: -len(kv[1]))
     terms = []
@@ -141,26 +143,28 @@ def build(conn, facility_name: str, *, top: int = TOP_TERMS,
             break                 # 件数の降順なので、ここから先は全部少ない
         if len(terms) >= top:
             break
-        vals = [float(r) for r, _ in got if r is not None]
+        vals = [float(r) for r, _, _ in got if r is not None]
         # 抜粋は「切らずに済む範囲でいちばん中身のあるもの」を選ぶ。
         #   短い順にすると「良い場所」「大人でも楽しめます。」のような、
         #   読んでも何も分からない断片ばかりになる（2026-11-29）。
         #   上限以内のものは長い順、上限を超えるものは短い順（切る量が
         #   少ない順）で、その後ろに回す。
-        quotable = [t for _, t in got
-                    if reliability.language_of(t) in _QUOTE_LANGS]
+        quotable = [t for _, t, lang in got
+                    if (lang or reliability.language_of(t)) not in _SKIP_LANGS]
         lim = EXCERPT_CHARS
         quotable.sort(key=lambda t: (len(t) > lim,
                                      len(t) if len(t) > lim else -len(t)))
-        picked = []
-        for t in quotable:
+        # 未使用を優先するが、**使い切ったら使い回す。** 絶対に重複を
+        # 許さないと、口コミの種類が少ない施設で後ろの語の抜粋が
+        # 全部空になる（同じ本文が複数の語に該当するため）。
+        cand: list = []
+        for t in quotable:               # 同じ語の中では重複させない
             c = clip(t)
-            if c in used:
-                continue
-            picked.append(c)
-            used.add(c)
-            if len(picked) >= per_term:
-                break
+            if c not in cand:
+                cand.append(c)
+        fresh = [c for c in cand if c not in used]
+        picked = (fresh + [c for c in cand if c in used])[:per_term]
+        used.update(picked)
         terms.append(TermFact(
             term=term, hits=len(got), total=total,
             rating_mean=(sum(vals) / len(vals)) if vals else None,
