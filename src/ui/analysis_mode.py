@@ -138,6 +138,47 @@ MAX_PEERS = 5
 SHOW_MARKET_MODE = False
 
 
+def _image_export_block(deck: list, target: str) -> None:
+    """画像PDF・画像PPTX の書き出し。ブラウザが無い環境では案内だけ出す。"""
+    from src import image_export  # noqa: PLC0415
+
+    st.divider()
+    st.markdown("**資料を書き出す**（1ページ＝1枚の画像。どこで開いても同じ見た目）")
+    if not image_export.available():
+        st.caption("この環境には画像書き出しに必要なブラウザがありません。"
+                   "上の「⬇ PowerPointでダウンロード」を使ってください。")
+        return
+    _key = f"an_imgexp_{target}"
+    if st.button("🖼 画像PDF・画像PPTXを作る", key="an_imgexp_btn"):
+        import tempfile  # noqa: PLC0415
+
+        _bar = st.progress(0.0, text="書き出し中…")
+        _out = Path(tempfile.mkdtemp())
+        try:
+            _pptx, _pdf = image_export.export(
+                deck, _out, f"VoiceBAUM_{target}",
+                extra_css=slides.TOOLTIP_CSS,
+                progress_cb=lambda i, n: _bar.progress(i / n, text=f"{i}/{n} ページ"))
+            st.session_state[_key] = {"pptx": str(_pptx), "pdf": str(_pdf)}
+        except Exception as e:      # 失敗しても画面の資料は残す
+            st.error(f"書き出しに失敗しました: {e}")
+        _bar.empty()
+    _got = st.session_state.get(_key) or {}
+    if _got and Path(_got.get("pdf", "")).exists():
+        _c1, _c2 = st.columns(2)
+        with _c1, open(_got["pdf"], "rb") as _f:
+            st.download_button("⬇ 画像PDF", data=_f.read(),
+                               file_name=Path(_got["pdf"]).name,
+                               mime="application/pdf", type="primary",
+                               width="stretch", key="an_dl_imgpdf")
+        with _c2, open(_got["pptx"], "rb") as _f:
+            st.download_button(
+                "⬇ 画像PPTX", data=_f.read(), file_name=Path(_got["pptx"]).name,
+                mime=("application/vnd.openxmlformats-officedocument"
+                      ".presentationml.presentation"),
+                width="stretch", key="an_dl_imgpptx")
+
+
 def _market_mode_cards(col_c, col_m, an_type: str, n_others: int) -> None:
     """「指定競合／マーケット比較」の2択カード。SHOW_MARKET_MODE のときだけ出す。"""
     with col_c:
@@ -2265,10 +2306,16 @@ def render():
             #    フォームに差し替わるため）。ここは SLIDE 2 以降。
             #    deck() は固定の枚に続けて、データが揃っている分だけ足す
             #    （NMSI は計算済みのときだけ増える）。
-            for _slide_html in slides.deck(
-                _bundle, detail=st.session_state.get("an_with_detail", True)
-            )[1:]:                       # SLIDE 1 は上の PROFILE ブロックで描画済み
+            _deck = slides.deck(
+                _bundle, detail=st.session_state.get("an_with_detail", True))
+            for _slide_html in _deck[1:]:   # SLIDE 1 は上の PROFILE ブロックで描画済み
                 _html(_slide_html)
+
+            # ── 画像で書き出す（2026-12-01 から標準の渡し方）────────────── #
+            #    画面と同じ HTML をブラウザで描いて1ページ1画像にする。
+            #    写真・住所などの上書きは上で _bundle に反映済みなので、
+            #    **ここで作れば画面と同じ中身になる。**
+            _image_export_block(_deck, _target)
         else:
             st.warning("分析結果がありません。設定に戻って再実行してください。")
 

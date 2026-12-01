@@ -12,8 +12,6 @@ import nagoya_texts
 
 SCR = Path("/tmp/claude-0/-home-user-review-analyze/7c50c4d7-75ad-5183-b04f-e70d0b53634e/scratchpad")
 OUT = SCR / "out"; OUT.mkdir(exist_ok=True)
-PNG = OUT / "png"; PNG.mkdir(exist_ok=True)
-SCALE = 4                       # 6400px 幅。PDF 全体で 10MB 以内を目安（2026-12-01）
 
 TARGET = "名古屋市科学館"
 PEERS = ["名古屋市美術館", "でんきの科学館", "トヨタ産業技術記念館",
@@ -64,68 +62,15 @@ b["facility_counts"] = [(n.replace("　", " "), _cnt.get(n, 0)) for n in [TARGET
 html_list = slides.deck(b, detail=True)
 print(f"スライド {len(html_list)} 枚")
 
-# 1枚ずつ独立した HTML にする（まとめて開くと重い＆切り出しがずれる）
-pages = []
-for i, h in enumerate(html_list, 1):
-    p = OUT / f"page_{i:02d}.html"
-    p.write_text(
-        '<!doctype html><html lang="ja"><meta charset="utf-8">'
-        '<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;800&display=swap" rel="stylesheet">'
-        '<style>*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;'
-        'width:1600px;font-family:"Noto Sans CJK JP",sans-serif}</style>'
-        + slides.TOOLTIP_CSS + h, encoding="utf-8")
-    pages.append(p)
-
-from playwright.sync_api import sync_playwright
-with sync_playwright() as pw:
-    br = pw.chromium.launch(
-        executable_path="/opt/pw-browsers/chromium-1243/chrome-linux64/chrome",
-        args=["--no-sandbox"])
-    pg = br.new_page(viewport={"width": 1600, "height": 900},
-                     device_scale_factor=SCALE)
-    for i, p in enumerate(pages, 1):
-        pg.goto(f"file://{p}")
-        pg.wait_for_timeout(2600)
-        pg.locator(".vb-cv").first.screenshot(path=str(PNG / f"{i:02d}.png"))
-        print(f"  {i:2d}/{len(pages)}")
-    br.close()
-
-# ── 256色に減色（PPTX・PDF 共通）─────────────────────────────── #
-#   スライドはほぼ単色の面と文字なので、256色で見た目は変わらない
-#   （元画像と並べて確認済み。文字の縁もそのまま）。容量は約4割になり、
-#   そのぶん解像度を上げられる。JPEG と違い、文字の周りにノイズが出ない。
-from PIL import Image as _Im
-for i in range(1, len(pages) + 1):
-    _f = PNG / f"{i:02d}.png"
-    _Im.open(_f).convert("RGB").quantize(
-        colors=256, method=_Im.Quantize.MEDIANCUT,
-        dither=_Im.Dither.NONE).save(_f, optimize=True)
-
-# ── 画像PPTX ──────────────────────────────────────────────────── #
-from pptx import Presentation
-from pptx.util import Emu
-EMU_IN = 914400
-prs = Presentation()
-prs.slide_width = Emu(int(13.3333 * EMU_IN))
-prs.slide_height = Emu(int(7.5 * EMU_IN))
-for i in range(1, len(pages) + 1):
-    sl = prs.slides.add_slide(prs.slide_layouts[6])
-    sl.shapes.add_picture(str(PNG / f"{i:02d}.png"), 0, 0,
-                          width=prs.slide_width, height=prs.slide_height)
-pptx = OUT / "VoiceBAUM_名古屋市科学館.pptx"
-prs.save(pptx)
-
-# ── PDF（画像から。PPTX と完全に同じ絵になる）─────────────────── #
-#   **PNG をそのまま（可逆で）埋め込む。** 以前は PIL で保存していて、
-#   各ページが JPEG に再圧縮され、文字がにじんでいた（2026-12-01）。
-#   ページの大きさは 16:9 の 13.333 × 7.5 インチ（PPTX と同じ）。
-import img2pdf
-from PIL import Image
-pngs = [str(PNG / f"{i:02d}.png") for i in range(1, len(pages) + 1)]
-pdf = OUT / "VoiceBAUM_名古屋市科学館.pdf"
-layout = img2pdf.get_layout_fun((img2pdf.in_to_pt(13.3333), img2pdf.in_to_pt(7.5)))
-pdf.write_bytes(img2pdf.convert(pngs, layout_fun=layout))
-
+# 書き出しはアプリと同じ処理（src/image_export.py）。4倍・256色・可逆。
+from src import image_export
 import os
+pptx, pdf = image_export.export(
+    html_list, OUT, "VoiceBAUM_名古屋市科学館",
+    extra_css=slides.TOOLTIP_CSS,
+    progress_cb=lambda i, n: print(f"  {i:2d}/{n}"))
+# 確認用に out/png/01.png… も残す（比較画像を作るときに使う）
+for f in (OUT / "png").glob("page_*.html"):
+    f.unlink()
 print(f"\nPPTX {os.path.getsize(pptx)/1024/1024:.1f} MB  {pptx.name}")
 print(f"PDF  {os.path.getsize(pdf)/1024/1024:.1f} MB  {pdf.name}")
