@@ -13,7 +13,7 @@ import nagoya_texts
 SCR = Path("/tmp/claude-0/-home-user-review-analyze/7c50c4d7-75ad-5183-b04f-e70d0b53634e/scratchpad")
 OUT = SCR / "out"; OUT.mkdir(exist_ok=True)
 PNG = OUT / "png"; PNG.mkdir(exist_ok=True)
-SCALE = 2                       # 3200px 幅。1枚 0.6MB 程度
+SCALE = 4                       # 6400px 幅。PDF 全体で 10MB 以内を目安（2026-12-01）
 
 TARGET = "名古屋市科学館"
 PEERS = ["名古屋市美術館", "でんきの科学館", "トヨタ産業技術記念館",
@@ -90,6 +90,17 @@ with sync_playwright() as pw:
         print(f"  {i:2d}/{len(pages)}")
     br.close()
 
+# ── 256色に減色（PPTX・PDF 共通）─────────────────────────────── #
+#   スライドはほぼ単色の面と文字なので、256色で見た目は変わらない
+#   （元画像と並べて確認済み。文字の縁もそのまま）。容量は約4割になり、
+#   そのぶん解像度を上げられる。JPEG と違い、文字の周りにノイズが出ない。
+from PIL import Image as _Im
+for i in range(1, len(pages) + 1):
+    _f = PNG / f"{i:02d}.png"
+    _Im.open(_f).convert("RGB").quantize(
+        colors=256, method=_Im.Quantize.MEDIANCUT,
+        dither=_Im.Dither.NONE).save(_f, optimize=True)
+
 # ── 画像PPTX ──────────────────────────────────────────────────── #
 from pptx import Presentation
 from pptx.util import Emu
@@ -105,11 +116,15 @@ pptx = OUT / "VoiceBAUM_名古屋市科学館.pptx"
 prs.save(pptx)
 
 # ── PDF（画像から。PPTX と完全に同じ絵になる）─────────────────── #
+#   **PNG をそのまま（可逆で）埋め込む。** 以前は PIL で保存していて、
+#   各ページが JPEG に再圧縮され、文字がにじんでいた（2026-12-01）。
+#   ページの大きさは 16:9 の 13.333 × 7.5 インチ（PPTX と同じ）。
+import img2pdf
 from PIL import Image
-ims = [Image.open(PNG / f"{i:02d}.png").convert("RGB")
-       for i in range(1, len(pages) + 1)]
+pngs = [str(PNG / f"{i:02d}.png") for i in range(1, len(pages) + 1)]
 pdf = OUT / "VoiceBAUM_名古屋市科学館.pdf"
-ims[0].save(pdf, save_all=True, append_images=ims[1:], resolution=150.0)
+layout = img2pdf.get_layout_fun((img2pdf.in_to_pt(13.3333), img2pdf.in_to_pt(7.5)))
+pdf.write_bytes(img2pdf.convert(pngs, layout_fun=layout))
 
 import os
 print(f"\nPPTX {os.path.getsize(pptx)/1024/1024:.1f} MB  {pptx.name}")
