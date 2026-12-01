@@ -50,12 +50,12 @@ def test_tooltip_is_css_only():
     """<script> は st.markdown に落とされる。JS に頼らないこと。"""
     assert "<script" not in slides.TOOLTIP_CSS
     assert ":hover" in slides.TOOLTIP_CSS
-    assert "<script" not in slides.topic_tooltip("快適さ")
+    assert "<script" not in slides.topic_tooltip("快適性")
 
 
 def test_topic_tooltip_carries_the_description_and_keywords():
-    html = slides.topic_tooltip("快適さ")
-    assert "快適さ" in html
+    html = slides.topic_tooltip("快適性")
+    assert "快適性" in html
     assert "ストレス" in html                    # 原典の定義
     assert "拾う語:" in html and "静か" in html   # 何を数えているか
 

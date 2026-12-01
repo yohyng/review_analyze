@@ -714,7 +714,7 @@ def test_space_topics_are_the_content_and_space_categories():
     assert set(topic_score.SPACE_TOPICS) == want
     assert set(topic_score.SPACE_TOPICS) <= set(topic_score.DRIVER_TOPICS)
     # 運営側の変数（スタッフ・料金・立地・ブランド）は入れない
-    for ng in ("スタッフ対応", "料金の適正さ", "立地・アクセス", "ブランド信頼感"):
+    for ng in ("スタッフの対応", "料金の適正さ", "立地・アクセス", "ブランド信頼感"):
         assert ng not in topic_score.SPACE_TOPICS
 
 
@@ -760,7 +760,7 @@ def test_axis_glossary_uses_the_source_numbering(tmp_path):
     assert "コンテンツ" in html and "空間設計" in html
     # 1 と 13 が出て、14 以降（サービス）は出ない
     assert ">1<" in html and ">13<" in html
-    assert "スタッフ対応" not in html
+    assert "スタッフの対応" not in html
 
 
 def test_axis_glossary_without_a_filter_lists_every_axis():
@@ -1135,26 +1135,26 @@ def test_calibration_maps_market_average_to_three():
     """市場平均がちょうど 3.00 になる。"""
     mat = _matrix(11)                      # 0.50〜0.70、平均 0.60
     stats = topic_score.calibration_stats(mat)
-    mean, _sd = stats["スタッフ対応"]
+    mean, _sd = stats["スタッフの対応"]
     assert abs(mean - 60.0) < 1e-6
-    assert abs(topic_score.calibrated_sentiment(mean, stats["スタッフ対応"]) / 20 - 3.0) < 1e-9
+    assert abs(topic_score.calibrated_sentiment(mean, stats["スタッフの対応"]) / 20 - 3.0) < 1e-9
 
 
 def test_calibration_moves_half_a_point_per_standard_deviation():
     mat = _matrix(11)
     stats = topic_score.calibration_stats(mat)
-    mean, sd = stats["スタッフ対応"]
+    mean, sd = stats["スタッフの対応"]
     for z, expected in ((1, 3.5), (2, 4.0), (-1, 2.5), (-2, 2.0)):
-        got = topic_score.calibrated_sentiment(mean + z * sd, stats["スタッフ対応"]) / 20
+        got = topic_score.calibrated_sentiment(mean + z * sd, stats["スタッフの対応"]) / 20
         assert abs(got - expected) < 1e-9, (z, got)
 
 
 def test_calibration_clips_to_the_five_point_range():
     mat = _matrix(11)
     stats = topic_score.calibration_stats(mat)
-    mean, sd = stats["スタッフ対応"]
-    assert topic_score.calibrated_sentiment(mean + 99 * sd, stats["スタッフ対応"]) == 100.0
-    assert topic_score.calibrated_sentiment(mean - 99 * sd, stats["スタッフ対応"]) == 20.0
+    mean, sd = stats["スタッフの対応"]
+    assert topic_score.calibrated_sentiment(mean + 99 * sd, stats["スタッフの対応"]) == 100.0
+    assert topic_score.calibrated_sentiment(mean - 99 * sd, stats["スタッフの対応"]) == 20.0
 
 
 def test_calibration_preserves_ranking():
@@ -1162,8 +1162,8 @@ def test_calibration_preserves_ranking():
     mat = _matrix(12)
     cal, did = topic_score.calibrate_matrix(mat)
     assert did
-    raw = sorted(mat, key=lambda n: -mat[n].sentiment_by_topic()["スタッフ対応"])
-    new = sorted(cal, key=lambda n: -cal[n].sentiment_by_topic()["スタッフ対応"])
+    raw = sorted(mat, key=lambda n: -mat[n].sentiment_by_topic()["スタッフの対応"])
+    new = sorted(cal, key=lambda n: -cal[n].sentiment_by_topic()["スタッフの対応"])
     assert raw == new
 
 
@@ -1183,9 +1183,9 @@ def test_calibration_spreads_compressed_scores():
 
 def test_calibration_does_not_mutate_the_original():
     mat = _matrix(12)
-    before = mat["f0"].sentiment_by_topic()["スタッフ対応"]
+    before = mat["f0"].sentiment_by_topic()["スタッフの対応"]
     topic_score.calibrate_matrix(mat)
-    assert mat["f0"].sentiment_by_topic()["スタッフ対応"] == before
+    assert mat["f0"].sentiment_by_topic()["スタッフの対応"] == before
 
 
 def test_bundle_calibrates_against_the_whole_population_not_the_peers(tmp_path):

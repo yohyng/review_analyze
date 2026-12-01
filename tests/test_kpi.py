@@ -45,7 +45,7 @@ def test_label():
 
 def test_reverse_lookup():
     topics = kpi.topics_for("CES")
-    assert "体験満足度" in topics and "快適さ" in topics
+    assert "体験満足度" in topics and "快適性" in topics
     assert kpi.topics_for("XXX") == ()
 
 

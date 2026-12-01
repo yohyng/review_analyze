@@ -37,7 +37,7 @@ def test_categories_match_the_source_document():
 
 
 def test_category_of_maps_back():
-    assert cat.category_of("スタッフ対応") == "サービス"
+    assert cat.category_of("スタッフの対応") == "サービス"
     assert cat.category_of("再訪意向") == "総合評価"
     assert cat.category_of("知らない軸") is None
 
@@ -54,7 +54,7 @@ def _matrix(**overrides):
 
 
 def test_category_score_is_the_mean_of_its_axes():
-    m = _matrix(**{"スタッフ対応": 90.0, "スタッフ専門性": 60.0, "サービス種類": 30.0})
+    m = _matrix(**{"スタッフの対応": 90.0, "スタッフの専門性": 60.0, "サービスの多様性": 30.0})
     rows = {r.name: r for r in cat.assess("自施設", m)}
     assert rows["サービス"].score == pytest.approx(60.0)
     assert rows["サービス"].n_axes == 3
@@ -80,7 +80,7 @@ def test_ties_take_the_better_rank():
 
 def test_missing_axes_do_not_break_the_category():
     m = _matrix()
-    del m["自施設"]["スタッフ専門性"]
+    del m["自施設"]["スタッフの専門性"]
     rows = {r.name: r for r in cat.assess("自施設", m)}
     assert rows["サービス"].computable
     assert rows["サービス"].n_axes == 2

@@ -1979,9 +1979,9 @@ def _compare_chart(b: dict, topics: list[str]) -> str:
 
 
 # ヒートマップの指標列の幅。**固定にすること。**
-#   flex にすると「料金・決済のサービス多様性」のような長い指標名が
+#   flex にすると「料金プラン・決済手段の充実度」のような長い指標名が
 #   列を押し広げ、その行だけ数字が右にずれる（2026-11-26 に実データで発生）。
-_HM_LABEL_W = "12cqw"
+_HM_LABEL_W = "13.5cqw"
 
 
 def _compare_heatmap(b: dict, topics: list[str]) -> str:
@@ -3082,9 +3082,9 @@ def _axis_glossary(names: list[str] | None = None) -> str:
                 f'display:flex;align-items:center;font-size:.98cqw;'
                 f'font-weight:700;color:{T.INK};line-height:1.2;">'
                 f'{escape(m)}</div>'
-                f'<div style="flex:1;min-width:0;padding:.2cqw .5cqw;'
-                f'display:flex;align-items:center;font-size:.9cqw;'
-                f'line-height:1.3;color:{T.INK_SUB};">'
+                f'<div style="flex:1;min-width:0;padding:.1cqw .5cqw;'
+                f'display:flex;align-items:center;font-size:.84cqw;'
+                f'line-height:1.22;color:{T.INK_SUB};">'
                 f'{escape(desc.get(m, ""))}</div></div>'
             )
     return (f'<div style="flex:1;min-height:0;display:flex;'
@@ -3125,7 +3125,7 @@ def slide0_axes(b: dict) -> str:
         top=T.BODY_TOP_TIGHT, column=True, gap=.9,
     )
     return canvas(slide_header("i", "評価軸一覧", "評価項目と定義", center=False), body,
-                  footer("※ 定義は「評価軸一覧」（2026-11-16）の文言どおり"))
+                  footer("※ 定義は「評価軸一覧」（2026-12-01 改訂版）の文言どおり"))
 
 
 def slide5_space_detail(b: dict) -> str:
