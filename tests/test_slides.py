@@ -1543,7 +1543,8 @@ def test_timeline_has_no_empty_strip_without_a_summary(tmp_path):
     b.pop("slide_summaries", None)
     html = slides.slide4_timeline(b)
     assert "この推移から言えること" not in html
-    assert "主な変化点と評価変動要因" in html
+    # 変化点が無い短い期間では見出しが「期間中の評価の高低（参考）」になる
+    assert "主な変化点と評価変動要因" in html or "期間中の評価の高低（参考）" in html
 
 
 def test_timeline_keeps_the_change_point_cards_without_a_summary(tmp_path):
@@ -1551,7 +1552,8 @@ def test_timeline_keeps_the_change_point_cards_without_a_summary(tmp_path):
     b = _bundle(tmp_path)
     b.pop("slide_summaries", None)
     html = slides.slide4_timeline(b)
-    assert "主な変化点と評価変動要因" in html and "height:17cqw" in html
+    assert ("主な変化点と評価変動要因" in html or "期間中の評価の高低（参考）" in html)
+    assert "height:17cqw" in html
 
 
 def test_timeline_facts_carry_counts_with_the_scores():
@@ -1954,3 +1956,17 @@ def test_compact_name_keeps_the_meaningful_part():
     assert slides.compact_name("掛川市屋内遊び場「mirocco（みろっこ）」") == "mirocco"
     assert slides.compact_name("魔法の文学館（江戸川区角野栄子児童文学館）") == "魔法の文学館"
     assert slides.compact_name("白い恋人パーク") == "白い恋人パーク"
+
+
+def test_short_period_shows_month_highlights_instead_of_nothing():
+    """4か月・24件で変化点が出ず、下半分が「検出されませんでした」だけだった。"""
+    from src import timeline
+    series = [("2025-07", 10, .6, -.2, .4, 3.8), ("2025-08", 6, .4, -.2, .2, 3.4),
+              ("2025-09", 4, .1, -.3, -.2, 2.6), ("2025-10", 4, .6, -.1, .5, 4.0)]
+    hl = timeline.month_highlights(series)
+    assert [h["kind"] for h in hl] == ["low", "high"]
+    assert hl[0]["ym"] == "2025-09" and hl[1]["ym"] == "2025-10"
+    html = slides._change_point_cards([], hl)
+    assert "評価が最も高かった月" in html and "変化点としては判定していません" in html
+    assert timeline.month_highlights([]) == []
+    assert timeline.month_highlights([("2025-07", 3, .5, 0, .5, 4.0)])[0]["kind"] == "only"

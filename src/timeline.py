@@ -135,3 +135,31 @@ def fallback_description(cp: ChangePoint) -> tuple[str, str]:
     return ("評価の低下",
             f"この月の平均評価が直前3か月比で {cp.delta_pt:+.2f}pt 低下しました"
             f"（口コミ {cp.n_reviews} 件）。要因は口コミ本文からは特定していません。")
+
+
+def month_highlights(series: list[tuple]) -> list[dict]:
+    """変化点が無いときに、代わりに出す「評価が最も高かった月・低かった月」。
+
+    期間が短い・件数が少ないと detect_change_points は1件も返さず、時間軸の
+    ページの下半分が「検出されませんでした」だけになっていた（2026-12-07、
+    4か月・24件の施設）。変化点と言える根拠は無いので、**参考**として
+    期間平均との差だけを添えて出す（因果や変化は書かない）。
+
+    series は [(ym, n, pos, neg, diff, avg5), ...]。戻り値は最大2件、時系列順。
+    """
+    rows = [r for r in series if r[1]]
+    if not rows:
+        return []
+    total = sum(r[1] for r in rows)
+    mean = sum(r[5] * r[1] for r in rows) / total
+    def item(r, kind):
+        y, m = r[0].split("-")
+        return {"ym": r[0], "label": f"'{y[2:]}/{m}", "kind": kind,
+                "avg5": round(r[5], 2), "n": r[1], "delta": round(r[5] - mean, 2)}
+    if len(rows) == 1:
+        return [item(rows[0], "only")]
+    hi = max(rows, key=lambda r: (r[5], r[1]))
+    lo = min(rows, key=lambda r: (r[5], -r[1]))
+    if hi[0] == lo[0]:
+        return [item(hi, "only")]
+    return sorted([item(hi, "high"), item(lo, "low")], key=lambda d: d["ym"])

@@ -2622,8 +2622,39 @@ def _posneg_chart(series: list, points: list) -> str:
     )
 
 
-def _change_point_cards(points: list) -> str:
+def _month_highlight_cards(items: list) -> str:
+    """変化点が無いときの代わり：評価が最も高かった月・低かった月（参考）。"""
+    kinds = {"high": ("評価が最も高かった月", T.BLUE, "↑"),
+             "low": ("評価が最も低かった月", T.ACCENT_DEEP, "↓"),
+             "only": ("期間内の評価", T.INK, "・")}
+    cards = []
+    for it in items:
+        name, col, mark = kinds.get(it.get("kind"), kinds["only"])
+        delta = (f'期間平均との差 {it["delta"]:+.2f}pt' if it.get("kind") != "only" else "")
+        cards.append(
+            f'<div style="flex:1;min-width:0;border:1px solid {T.CARD_LINE};'
+            'border-radius:.8cqw;background:#fff;padding:.75cqw .9cqw;'
+            'display:flex;flex-direction:column;gap:.4cqw;">'
+            '<div style="display:flex;align-items:baseline;gap:.6cqw;">'
+            f'<span style="font-size:1.1cqw;font-weight:800;color:{T.ACCENT_DEEP};">'
+            f'{escape(it["label"])}</span>'
+            f'<span style="font-size:1.2cqw;font-weight:800;color:{T.INK};">{escape(name)}</span></div>'
+            f'<div style="font-size:1.0cqw;color:{T.INK};">平均★ <b>{it["avg5"]:.2f}</b>'
+            f'（口コミ {it["n"]} 件）</div>'
+            f'<div style="margin-top:auto;border-top:1px dashed {T.LINE};padding-top:.35cqw;'
+            f'font-size:1.0cqw;font-weight:800;color:{col};">{mark} {escape(delta)}</div></div>')
+    note = (f'<div style="flex:none;font-size:.85cqw;color:{T.SUB};margin-top:.4cqw;">'
+            '※期間が短い、または月ごとの口コミが少ないため、変化点としては判定していません。'
+            '参考として月ごとの評価の高低を示します。</div>')
+    return ('<div style="flex:1;display:flex;flex-direction:column;min-height:0;">'
+            '<div style="flex:1;display:flex;gap:.7cqw;min-height:0;">'
+            + "".join(cards) + '</div>' + note + '</div>')
+
+
+def _change_point_cards(points: list, highlights: list | None = None) -> str:
     from . import timeline as _tl
+    if not points and highlights:
+        return _month_highlight_cards(highlights)
     if not points:
         return (f'<div style="flex:1;display:flex;align-items:center;'
                 f'justify-content:center;color:{T.SUB};font-size:1.1cqw;">'
@@ -2721,9 +2752,10 @@ def slide4_timeline(b: dict) -> str:
     cp_block = (
         f'<div style="height:{cp_h}cqw;flex:none;display:flex;flex-direction:column;'
         'gap:.7cqw;">'
-        + _tag_head("主な変化点と評価変動要因")
+        + _tag_head("主な変化点と評価変動要因" if points or not b.get("month_highlights")
+                    else "期間中の評価の高低（参考）")
         + '<div style="flex:1;display:flex;min-height:0;">'
-        + _change_point_cards(points) + '</div></div>'
+        + _change_point_cards(points, b.get("month_highlights")) + '</div></div>'
     )
     # 2026-11-15 のデッキ 9P下段「この表から言えることの要約」。
     # 変化点カードは残す（月ごとの影響量はここにしか無い）。要約が未生成の

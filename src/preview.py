@@ -582,6 +582,9 @@ def build_bundle(
         "monthly_pos_neg": monthly_pos_neg,
         "monthly_series": monthly_series,
         "change_points": change_points,
+        # 変化点が無いとき（期間が短い・件数が少ない）に代わりに出す参考の月
+        "month_highlights": ([] if change_points
+                             else timeline.month_highlights(monthly_series)),
         # SLIDE 4 — 変化点の月に言及率が動いた話題。**要約の材料専用**で、
         #   画面には出さない。これが無いと、要因に触れた途端に口コミに
         #   無い場面が書かれる（2026-11-29 までは手作業で集計していた）。
