@@ -184,7 +184,8 @@ def _translate_batch(rows: list, api_key: str) -> tuple[dict, str]:
 
 
 def run(conn, api_key: str, *, facility_name=None,
-        batch: int = BATCH, progress_cb=None, mark_cb=None) -> Result:
+        batch: int = BATCH, progress_cb=None, mark_cb=None,
+        limit: int | None = None) -> Result:
     """未判定に言語を入れ、日本語以外を訳して保存する。
 
     api_key が無ければ判定だけ行う（判定は無料なので、キーが無くても
@@ -199,6 +200,8 @@ def run(conn, api_key: str, *, facility_name=None,
 
     rows = pending(conn, facility_name)
     res.needed = len(rows)
+    if limit:
+        rows = rows[:limit]     # 管理画面から少しずつ進める（途中で切られないように）
     if not rows or not api_key:
         return res
 

@@ -926,27 +926,37 @@ def render():
             "一度に全部やると途中で切られることがあるので、数施設ずつ進めます。"
             "途中でやめても、進んだぶんは残ります。</p>")
 
-        _wc = conn.execute("SELECT COUNT(*) FROM token_cache").fetchone()[0]
+        # 下ごしらえ（2026-12-07）：言語判定 → 和訳 → 施設ごとのスコア。
+        #   取り込み時と毎晩の同期でも走る（src/precompute.py）。ここは手動で
+        #   今すぐ進めたいとき用。1回の実行を短く切って、自動で続ける。
+        from src import translate as _tr  # noqa: PLC0415
+        _gkey = llm.get_api_key()
+        _unmarked = conn.execute(
+            "SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
+        _tr_wait = len(_tr.pending(conn)) if _gkey else 0
         _todo, _n_fac = warmup.survey(conn)
         _done_fac = _n_fac - len(_todo)
 
-        _w1, _w2, _w3 = st.columns(3)
-        _w1.metric("感情スコア", f"{_done_fac} / {_n_fac} 施設")
-        _w2.metric("残り", f"{len(_todo)} 施設")
-        _w3.metric("形態素解析キャッシュ", f"{_wc:,}")
+        _w1, _w2, _w3, _w4 = st.columns(4)
+        _w1.metric("言語判定待ち", f"{_unmarked:,} 件")
+        _w2.metric("和訳待ち", f"{_tr_wait:,} 件" if _gkey else "キー未設定")
+        _w3.metric("スコア計算済み", f"{_done_fac} / {_n_fac} 施設")
+        _w4.metric("残り", f"{len(_todo)} 施設")
 
         if _n_fac:
             st.progress(_done_fac / _n_fac)
+        if not _gkey:
+            st.caption("Gemini のキーが無いので和訳は飛ばします（言語判定とスコアだけ）。")
 
-        if not _todo:
+        if not _todo and not _unmarked and not _tr_wait:
             st.success("✅ 事前計算は完了しています。分析はキャッシュから即座に返ります。")
         else:
             st.info(
-                "**何をするか**\n\n"
-                "1. 口コミを形態素解析してキャッシュに保存（一番重い処理）\n"
-                "2. 感情スコアを計算してDBに保存\n\n"
-                "口コミ本文は取り込み後に変わらないので、1のキャッシュは失効しません。"
-                "2は口コミ件数が変わった施設だけ再計算されます。"
+                "**何をするか（この順に進みます）**\n\n"
+                "1. 口コミの言語判定（通信なし・すぐ終わる）\n"
+                "2. 日本語以外の和訳（Gemini・400件ずつ）。訳が入った施設はスコアを作り直す\n"
+                "3. 施設ごとの感情スコアを計算してDBに保存\n\n"
+                "分析のスコアの基準（較正）はここで保存した全施設のスコアを使います。"
             )
 
             _c1, _c2 = st.columns([1, 2])
@@ -965,7 +975,9 @@ def render():
 
             _b1, _b2 = st.columns(2)
             _go = _b1.button(
-                f"⚡ 次の {min(int(_size), len(_todo))} 施設を計算",
+                ("⚡ 言語判定を実行" if _unmarked else
+                 f"⚡ 次の {min(400, _tr_wait)} 件を和訳" if _tr_wait else
+                 f"⚡ 次の {min(int(_size), len(_todo))} 施設を計算"),
                 type="primary", width="stretch", key="warmup_run",
             )
             if _b2.button("⏹ 自動継続を止める", width="stretch",
@@ -975,6 +987,29 @@ def render():
 
             if _go or (_auto and st.session_state.get("_warmup_running")):
                 st.session_state["_warmup_running"] = True
+                _log = st.session_state.setdefault("_warmup_log", [])
+                if _unmarked:
+                    with st.spinner(f"言語判定中（{_unmarked:,} 件）…"):
+                        _n = _tr.mark_languages(conn)
+                    _log.append(f"言語判定 {_n:,} 件")
+                    st.rerun()
+                if _tr_wait:
+                    _bar = st.progress(0.0, text="和訳中…")
+                    _r = _tr.run(conn, _gkey, limit=400,
+                                 progress_cb=lambda i, n: _bar.progress(
+                                     i / max(n, 1), text=f"和訳中 {i}/{n} 件"))
+                    from src import precompute as _pc  # noqa: PLC0415
+                    _inv = _pc.invalidate_scores(conn, _r.facility_ids)
+                    _bar.empty()
+                    _log.append(f"和訳 {_r.translated:,} 件（失敗 {_r.failed:,}）・"
+                                f"スコアを作り直す施設 {_inv}")
+                    if _r.error:
+                        st.warning(f"和訳で失敗がありました：{_r.error}")
+                    if not _r.translated:
+                        st.session_state["_warmup_running"] = False
+                        st.error("和訳が1件も進みませんでした。自動継続を止めました。")
+                        st.stop()
+                    st.rerun()
                 _batch = warmup.next_batch(_todo, int(_size))
                 _bar = st.progress(0.0, text="準備中…")
                 text_analysis.load_token_cache(conn)
@@ -987,7 +1022,6 @@ def render():
                 data.clear_list_caches()
                 data.topic_matrix_cached.clear()
 
-                _log = st.session_state.setdefault("_warmup_log", [])
                 _log.append(
                     f"{len(_res.computed)} 施設を計算"
                     + (f"・{len(_res.skipped)} 施設は本文なし" if _res.skipped else "")
