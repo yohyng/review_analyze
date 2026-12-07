@@ -276,6 +276,13 @@ def _translate_with_retry(chunk: list, api_key: str) -> tuple[dict, str]:
         if not err:
             return got, ""
         low = err.lower()
+        # 返答の JSON が崩れた（長い返答が途中で切れる等）→ 半分に分けてやり直す。
+        # 40件まとめた本番で 120件が「JSONの解析に失敗」になった（2026-12-07）。
+        if ("json" in low or "解析" in err or "想定外" in err) and len(chunk) > 1:
+            mid = len(chunk) // 2
+            g1, e1 = _translate_with_retry(chunk[:mid], api_key)
+            g2, e2 = _translate_with_retry(chunk[mid:], api_key)
+            return {**g1, **g2}, (e1 or e2)
         if not ("429" in err or "retry in" in low or "exhausted" in low or "quota" in low):
             return got, err             # 上限以外のエラーは待っても直らない
         if attempt == RETRIES:

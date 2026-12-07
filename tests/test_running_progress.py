@@ -227,3 +227,16 @@ def test_parallel_run_saves_every_chunk(monkeypatch):
     res = translate.run(c, "k", facility_name="A")
     assert (res.needed, res.translated, res.failed) == (130, 130, 0)
     assert c.execute("SELECT COUNT(*) FROM review WHERE text_ja IS NULL").fetchone()[0] == 0
+
+
+def test_broken_json_splits_the_batch(monkeypatch):
+    from src import translate
+
+    def fake(chunk, key):
+        if len(chunk) > 2:
+            return {}, "JSONの解析に失敗しました"
+        return {rid: "訳" for rid, _ in chunk}, ""
+
+    monkeypatch.setattr(translate, "_translate_batch", fake)
+    got, err = translate._translate_with_retry([(i, "x") for i in range(8)], "k")
+    assert err == "" and sorted(got) == list(range(8))
