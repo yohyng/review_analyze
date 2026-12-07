@@ -38,7 +38,7 @@ SLOT_H = 196              # 2 の枠の高さ
 
 CSS = f"""
 <style>
-.block-container{{padding-top:1.2rem!important;padding-bottom:140px!important;max-width:1120px!important}}
+.block-container{{padding-top:1.2rem!important;padding-bottom:140px!important;max-width:1440px!important}}
 .vb-sec{{display:flex;align-items:center;gap:12px;margin:18px 0 10px}}
 .vb-num{{width:28px;height:28px;border-radius:50%;color:#fff;font-weight:800;
   display:inline-flex;align-items:center;justify-content:center;font-size:14px}}
@@ -68,7 +68,7 @@ CSS = f"""
 /* フッターは画面の下に貼りつける */
 .st-key-vb_footer{{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;
   border-top:1px solid {LINE};box-shadow:0 -4px 16px rgba(20,30,40,.06);padding:12px 24px}}
-.st-key-vb_footer > div{{max-width:1120px;margin:0 auto}}
+.st-key-vb_footer > div{{max-width:1440px;margin:0 auto}}
 .st-key-vb_run button{{background:{PINK}!important;border-color:{PINK}!important;color:#fff!important;
   font-weight:800!important;min-height:48px}}
 .st-key-vb_run button:disabled{{background:#C9CDD6!important;border-color:#C9CDD6!important}}
