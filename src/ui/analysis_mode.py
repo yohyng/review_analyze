@@ -245,6 +245,20 @@ def _kz_pull(conn, key: str, query: str) -> bool:
         data.clear_list_caches()
         _stats = db.facility_stats(conn, query)
         if _stats and _stats["n_reviews"] > 0:
+            # 取り込んだその場で、言語判定・和訳・スコア保存まで済ませる。
+            # ここでやっておけば、分析は保存済みを読むだけになる（2026-12-07）。
+            try:
+                from src import precompute  # noqa: PLC0415
+                with st.spinner(f"「{query}」の口コミを分析用に下ごしらえしています"
+                                "（言語判定・和訳・スコア）…"):
+                    _pre = precompute.run(conn, names=[query],
+                                          api_key=llm.get_api_key(), log=lambda *_a: None)
+                if _pre.translate_error:
+                    st.warning(f"和訳で一部失敗しました（{_pre.translate_failed} 件・"
+                               f"分析時にやり直します）：{_pre.translate_error}")
+            except Exception as _e:
+                st.warning(f"下ごしらえに失敗しました（分析時にやり直します）：{_e}")
+            data.clear_list_caches()
             _ong = st.session_state.get(f"an_kz_ongoing::{query}") or {}
             if _ong.get("role") == "peer":
                 # 比較施設として集めた場合は、**分析対象を差し替えない**。
@@ -1275,6 +1289,11 @@ def _analysis_worker(prog: dict) -> None:
                 "failed": _trres.failed, "error": _trres.error}
             if _trres.error or _trres.failed:
                 _warn(prog, f"和訳（{_trres.failed} 件失敗・原文のまま分析）", _trres.error)
+            # 和訳で本文が変わった施設の保存済みスコアは和訳前のもの。捨てて作り直す
+            # （保存の鍵が「施設＋件数」で、和訳しても件数は変わらないため）。
+            if _trres.facility_ids:
+                from src import precompute as _pc  # noqa: PLC0415
+                _pc.invalidate_scores(tconn, _trres.facility_ids)
         except Exception as _e:
             _warn(prog, "和訳（原文のまま分析）", _e)   # 訳せなくても続ける
 

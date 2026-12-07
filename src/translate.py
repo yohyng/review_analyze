@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import re
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # 1回のリクエストで訳す件数。多すぎると出力が途中で切れる。
 # 1回の呼び出しで訳す件数。10 だと 1,900件で約190回になり、無料枠の
@@ -55,6 +55,9 @@ class Result:
     translated: int = 0
     failed: int = 0
     error: str = ""
+    # 訳が入った施設。保存済みスコアは和訳前の本文で作られているので、
+    # 呼び出し側が捨てる（precompute.invalidate_scores）。
+    facility_ids: set = field(default_factory=set)
 
     def __bool__(self) -> bool:
         return not self.error
@@ -203,6 +206,7 @@ def run(conn, api_key: str, *, facility_name=None,
 
     chunks = [rows[i:i + batch] for i in range(0, len(rows), batch)]
     done = 0
+    saved_ids: list = []
     if progress_cb:
         progress_cb(0, len(rows))
     # 通信だけを並べる。DB への書き込みはこのスレッドでまとめて行う
@@ -220,11 +224,18 @@ def run(conn, api_key: str, *, facility_name=None,
                 res.error = err
             else:
                 save_translations(conn, got)
+                saved_ids.extend(got)
                 res.translated += len(got)
                 res.failed += len(chunk) - len(got)
             done += len(chunk)
             if progress_cb:
                 progress_cb(done, len(rows))
+    for i in range(0, len(saved_ids), 500):
+        part = saved_ids[i:i + 500]
+        for r in conn.execute(
+                f"SELECT DISTINCT facility_id FROM review WHERE id IN ({','.join('?' * len(part))})",
+                tuple(part)).fetchall():
+            res.facility_ids.add(r[0])
     return res
 
 

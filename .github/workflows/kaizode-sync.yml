@@ -22,7 +22,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -40,3 +40,13 @@ jobs:
           TURSO_URL: ${{ secrets.TURSO_URL }}
           TURSO_TOKEN: ${{ secrets.TURSO_TOKEN }}
         run: python scripts/fetch_kaizode.py --sync
+
+      # 取り込んだ施設（と残っている施設）の言語判定・和訳・スコアを先に済ませる。
+      # 分析は保存済みを読むだけになる。時間切れでも進んだぶんは残り、翌日続きから。
+      - name: Precompute (language, translation, scores)
+        if: ${{ !cancelled() }}     # 同期が転んでも、残っている施設の下ごしらえは進める
+        env:
+          TURSO_URL: ${{ secrets.TURSO_URL }}
+          TURSO_TOKEN: ${{ secrets.TURSO_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python scripts/precompute.py --budget-min 25
