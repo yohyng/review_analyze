@@ -2071,155 +2071,17 @@ def render():
                         hide_index=True, width="stretch",
                     )
 
-            _html(slides.slide0_disclaimer(_bundle))
-
-            # ── PROFILE：この場でインライン編集（写真アップ＋各項目の手入力）──── #
-            #    ここは分析画面（ログイン不要）の中だが、中の3つのボタンは
-            #    db.save_photo / db.upsert_facility / db.delete_photo を叩く
-            #    ＝本番DBへの書き込み。URLを知っている人なら誰でも施設写真を
-            #    消せる状態だったので、編集は管理ログイン必須にする。
-            #    _ekey はセッションに残るので、入口だけでなくパネル本体も見る
-            #    （編集中にログアウトした場合に開いたままにしない）。
-            _can_edit = bool(st.session_state.get("admin_authed"))
-            _ekey = f"prof_editing_{_target}"
-            _ka, _kacc, _kopen, _kcat, _kfa = (f"prof_addr_{_target}", f"prof_acc_{_target}",
-                                               f"prof_open_{_target}", f"prof_cat_{_target}",
-                                               f"prof_floor_{_target}")
-            if _kcat not in st.session_state:
-                _init_cat = _bundle.get("category")
-                if not _init_cat or _init_cat == "—":
-                    _init_cat = _prof.get("category_auto") or ""
-                st.session_state[_kcat] = "" if (not _init_cat or _init_cat == "—") else _init_cat
-            for _k, _v in ((_ka, _prof.get("address")), (_kacc, _prof.get("access")),
-                           (_kopen, _prof.get("open_year")), (_kfa, _prof.get("floor_area"))):
-                if _k not in st.session_state and _v:
-                    st.session_state[_k] = _v
-
-            if _can_edit and st.session_state.get(_ekey):
-                with st.container(border=True):
-                    _html('<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">'
-                        f'<span style="font-size:11px;font-weight:800;letter-spacing:.06em;color:#fff;'
-                        f'background:{ACCENT};padding:4px 10px;border-radius:6px;">PROFILE 編集</span>'
-                        '<span style="font-size:15px;font-weight:800;color:#16202B;">写真アップロードと情報の書き込み</span></div>')
-                    _ecol1, _ecol2 = st.columns([2, 3], gap="large")
-                    with _ecol1:
-                        _up = st.file_uploader("施設写真（自動で長辺1200px/JPEGに縮小）",
-                                               type=["png", "jpg", "jpeg", "webp"],
-                                               key=f"prof_photo_{_target}")
-                        if _up is not None:
-                            _rz, _mime = images.resize_for_storage(_up.getvalue())
-                            _prof["photo_bytes"] = _rz
-                            _prof["mime"] = _mime
-                            _photo_bytes, _photo_mime = _rz, _mime
-                        if _photo_bytes:
-                            st.image(_photo_bytes, width="stretch")
-                        else:
-                            _html('<div style="aspect-ratio:1;border-radius:12px;background:#F1F0EA;'
-                                'display:flex;align-items:center;justify-content:center;color:#A7ABB0;">施設写真</div>')
-                        _has_db_photo = bool(_fid and db.photo_updated_at(conn, _fid))
-                        _b1, _b2 = st.columns(2)
-                        with _b1:
-                            if st.button("💾 保存", key=f"prof_save_{_target}",
-                                         disabled=not _fid, width="stretch",
-                                         help="写真と延床をDB/Turso に永続化します"):
-                                if _photo_bytes:
-                                    db.save_photo(conn, _fid, _photo_bytes, _photo_mime)
-                                    _photo_from_db.clear()
-                                if _prof.get("floor_area"):
-                                    db.upsert_facility(conn, _target, floor_area=_prof["floor_area"])
-                                st.success("DBに保存しました。")
-                                st.rerun()
-                        with _b2:
-                            if st.button("🗑️ 削除", key=f"prof_del_{_target}",
-                                         disabled=not _has_db_photo, width="stretch"):
-                                db.delete_photo(conn, _fid)
-                                _prof.pop("photo_bytes", None)
-                                _photo_from_db.clear()
-                                st.success("削除しました。")
-                                st.rerun()
-                        st.caption("💾 DB保存済み" if _has_db_photo else "未保存（保存で Turso/DB に永続化）")
-                    with _ecol2:
-                        st.text_input("施設名", value=_target, disabled=True, key=f"prof_name_{_target}")
-                        _prof["category"] = st.text_input("業種", key=_kcat, placeholder="例: 美術館・博物館")
-                        _prof["address"] = st.text_input("住所", key=_ka)
-                        _prof["access"] = st.text_input("アクセス", key=_kacc, placeholder="例: 〇〇駅 徒歩約5分")
-                        _prof["open_year"] = st.text_input("開業", key=_kopen, placeholder="例: 2015年")
-                        _prof["floor_area"] = st.text_input("延床", key=_kfa, placeholder="例: 28,500㎡",
-                                                            help="外部データ源が無いため手入力のみ（💾保存でDBに永続化）")
-                        if st.button("🗺️ 自動取得（OSM／Wikidata）", key=f"prof_geo_{_target}",
-                                     width="stretch",
-                                     help="住所・アクセス・業種=OpenStreetMap、開業=Wikidata（生成AI不使用）"):
-                            with st.spinner("OpenStreetMap / Overpass / Wikidata で検索中…"):
-                                _en = geocode.enrich(_target)
-                            _got = []
-                            if _en.get("address"):
-                                st.session_state[_ka] = _en["address"]; _got.append("住所")
-                            if _en.get("access"):
-                                st.session_state[_kacc] = _en["access"]; _got.append("アクセス")
-                            if _en.get("open_year"):
-                                st.session_state[_kopen] = _en["open_year"]; _got.append("開業")
-                            if _en.get("category"):
-                                st.session_state[_kcat] = _en["category"]; _got.append("業種")
-                            if _got:
-                                st.success("取得しました: " + "・".join(_got))
-                                st.rerun()
-                            else:
-                                st.warning("該当が見つかりませんでした（施設名が長い／通信不可の可能性）。手入力してください。")
-                        st.caption("※ 生成AIは不使用。取れない項目は手入力してください。")
-                    _a1, _a2 = st.columns(2)
-                    with _a1:
-                        if st.button("📄 この内容でPPTXを更新", type="primary",
-                                     width="stretch", key=f"prof_regen_{_target}"):
-                            _info = {"address": _prof.get("address"), "access": _prof.get("access"),
-                                     "open_year": _prof.get("open_year"),
-                                     "category": _prof.get("category") or _bundle.get("category"),
-                                     "floor_area": _prof.get("floor_area")}
-                            with st.spinner("PPTXを再生成中…"):
-                                _tmp2 = Path(tempfile.mkdtemp()) / f"VoiceBAUM_{_target}.pptx"
-                                report.build_report(
-                                    conn, _target,
-                                    axis=st.session_state.get("an_axis", "comparison_avg"),
-                                    specific_name=st.session_state.get("an_specific_name"),
-                                    insights=st.session_state.get("insights"),
-                                    topic_list=st.session_state.get("an_topic_list") or None,
-                                    topic_score_result=st.session_state.get("an_topic_score"),
-                                    profile_info=_info, photo_bytes=_photo_bytes,
-                                    peers=st.session_state.get("an_peers_used"),
-                                    output_path=_tmp2)
-                            st.session_state["an_result_path"] = str(_tmp2)
-                            st.success("レポートを更新しました。上部のダウンロードから取得してください。")
-                            st.rerun()
-                    with _a2:
-                        if st.button("✓ 編集を終える（プレビューに戻る）", width="stretch",
-                                     key=f"prof_done_{_target}"):
-                            st.session_state[_ekey] = False
-                            st.rerun()
-            else:
-                _html(slides.slide1_facility_info(_bundle))
-                _pe1, _pe2, _pe3 = st.columns([1, 1.4, 1])
-                with _pe2:
-                    if _can_edit:
-                        if st.button("✏️ PROFILEを編集（写真・住所など）", width="stretch",
-                                     key=f"prof_edit_btn_{_target}"):
-                            st.session_state[_ekey] = True
-                            st.rerun()
-                    else:
-                        # 閲覧者にはボタン自体を出さない。運用者が未ログインの
-                        # ときだけ迷わないように入口を示す（159行と同じ形）。
-                        if st.button("🔐 ログインして PROFILE を編集",
-                                     width="stretch",
-                                     key=f"prof_edit_login_{_target}"):
-                            st.session_state["app_mode"] = "admin"
-                            st.rerun()
-
-            # ── 分析レポート本体（PDF「20260726_VoiceBAUM_v1」p3〜p12 準拠）──── #
-            #    SLIDE 1 は上の PROFILE 編集ブロック側で描いている（編集中は
-            #    フォームに差し替わるため）。ここは SLIDE 2 以降。
-            #    deck() は固定の枚に続けて、データが揃っている分だけ足す
-            #    （NMSI は計算済みのときだけ増える）。
+            # ── 分析レポート本体（20261127版の標準の並び）──────────────── #
+            #    表紙 → 免責 → 評価軸の説明 → 本編 → 戦略提案 → [NMSI] → APPENDIX。
+            #    画像書き出しと同じ deck() をそのまま描く。
+            #    以前はここで免責と SLIDE 1（PROFILE 編集つき）を別に描いてから
+            #    deck()[1:] を足していたが、deck の先頭が表紙・免責・評価軸に
+            #    変わったあとも [1:] のままで、評価軸が抜け・免責と SLIDE 1 が
+            #    重複していた（2026-12-07）。PROFILE 編集は利用者の判断で外した
+            #    （写真・住所の手入力は使っていない）。
             _deck = slides.deck(
                 _bundle, detail=st.session_state.get("an_with_detail", True))
-            for _slide_html in _deck[1:]:   # SLIDE 1 は上の PROFILE ブロックで描画済み
+            for _slide_html in _deck:
                 _html(_slide_html)
 
             # ── 画像で書き出す（2026-12-01 から標準の渡し方）────────────── #

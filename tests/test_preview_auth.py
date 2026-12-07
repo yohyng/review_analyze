@@ -54,32 +54,11 @@ def _render():
     raise AssertionError("render() が見つからない")
 
 
-def test_profile_edit_writes_are_behind_the_admin_gate():
+def test_preview_has_no_db_writes_at_all():
+    """PROFILE 編集は 2026-12-07 に外した（利用者の判断）。分析画面から
+    本番DBの施設情報・写真を書き換える経路が、認証の有無に関係なく無いこと。"""
     render = _render()
-
-    # render() 内の db 書き込みを全部拾い、それぞれについて
-    # 「admin_authed を見る if の中にあるか」を確かめる。
-    guarded_lines = set()
-    for node in ast.walk(render):
-        if isinstance(node, ast.If) and _guards_admin(node.test):
-            for _, lineno in _write_calls(node):
-                guarded_lines.add(lineno)
-
-    all_writes = _write_calls(render)
-    assert all_writes, "書き込みが1つも見つからない（テストの前提が壊れている）"
-
-    unguarded = [(name, ln) for name, ln in all_writes if ln not in guarded_lines]
-    assert not unguarded, (
-        "分析画面から未認証で叩ける DB 書き込みがある: "
-        + ", ".join(f"db.{n}() @ {SRC.name}:{ln}" for n, ln in unguarded)
-    )
-
-
-def test_edit_panel_itself_checks_auth_not_just_the_entry_button():
-    # _ekey は session_state に残るので、入口だけを塞いでも
-    # 「編集中にログアウト」でパネルが開いたままになる。
-    src = SRC.read_text()
-    assert "_can_edit = bool(st.session_state.get(\"admin_authed\"))" in src
-    assert "if _can_edit and st.session_state.get(_ekey):" in src, (
-        "パネル本体が _can_edit を見ていない"
-    )
+    writes = [(n, ln) for n, ln in _write_calls(render)
+              if n in ("save_photo", "upsert_facility", "delete_photo", "delete_facility")]
+    assert not writes, writes
+    assert "PROFILEを編集" not in SRC.read_text()
