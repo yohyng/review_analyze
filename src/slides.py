@@ -388,6 +388,11 @@ def _topic_index(name: str) -> int | None:
     return None
 
 
+# ホバーで同じ観点どうしを光らせる相互ハイライト。2026-12-07 に止めた
+# （利用者の判断。根拠カードと同じく、配る資料では効かず画面では邪魔）。
+SHOW_HOVER_HIGHLIGHT = False
+
+
 def _highlight_rules() -> str:
     """同じ観点を指す要素どうしを、ホバー/フォーカスで結ぶ CSS。
 
@@ -400,6 +405,8 @@ def _highlight_rules() -> str:
     """
     from . import topic_score  # noqa: PLC0415
 
+    if not SHOW_HOVER_HIGHLIGHT:
+        return ""
     out = []
     for i in range(len(topic_score.DEFAULT_TOPICS)):
         out.append(
@@ -2056,13 +2063,15 @@ def _compare_heatmap(b: dict, topics: list[str]) -> str:
         return (
             f'<div style="flex:1;display:flex;align-items:center;min-height:0;'
             f'border-bottom:1px solid {T.TABLE_HEAD};">'
-            f'<div style="flex:none;width:{_HM_LABEL_W};padding:0 .6cqw;'
-            f'font-size:1.02cqw;color:{T.INK};white-space:nowrap;'
+            # 22行が固定の高さに入るので、行の高さ（約1.6cqw）に収まる字の大きさに。
+            # 1.02cqw では行どうしの字が重なって見えた（2026-12-07）。
+            f'<div style="flex:none;width:{_HM_LABEL_W};padding:0 .6cqw;line-height:1.1;'
+            f'font-size:.9cqw;color:{T.INK};white-space:nowrap;'
             'overflow:hidden;text-overflow:ellipsis;">'
             f'{topic_tooltip(t, place="right", b=b)}</div>'
             + "".join(
                 '<div style="flex:1;align-self:stretch;display:flex;'
-                'align-items:center;justify-content:center;font-size:1.1cqw;'
+                'align-items:center;justify-content:center;font-size:.98cqw;line-height:1.1;'
                 f'background:{T.heat_rel(_score5(sc.get(t)), c0, sp)};'
                 f'color:{T.ACCENT if i == 0 else T.INK};'
                 f'font-weight:{800 if i == 0 else 500};'

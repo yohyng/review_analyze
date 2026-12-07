@@ -135,14 +135,29 @@ def test_same_topic_elements_are_linked_for_cross_highlighting(tmp_path):
     for i in ids:
         assert 0 <= int(i) < len(TOPICS)
 
-    css = slides.TOOLTIP_CSS
+    # 2026-12-07 からホバーの相互ハイライトは止めている（目印は残す）。
+    # 戻したときに規則が出ることを、スイッチを入れて確かめる。
+    import pytest as _pt
+    mp = _pt.MonkeyPatch()
+    mp.setattr(slides, "SHOW_HOVER_HIGHLIGHT", True)
+    try:
+        css = slides._highlight_rules()
+    finally:
+        mp.undo()
     for i in sorted(ids)[:3]:
         assert f'.vb-cv:has([data-t="{i}"]:hover) [data-t="{i}"]' in css
+    assert ":hover" not in slides._highlight_rules()      # 既定は出さない
 
 
 def test_highlighting_is_scoped_to_one_slide():
     """起点が .vb-cv（スライド1枚）であること。隣のスライドに波及させない。"""
-    css = slides.TOOLTIP_CSS
+    import pytest as _pt
+    mp = _pt.MonkeyPatch()
+    mp.setattr(slides, "SHOW_HOVER_HIGHLIGHT", True)
+    try:
+        css = slides._highlight_rules()
+    finally:
+        mp.undo()
     rules = [r for r in css.split("}") if ":has(" in r]
     assert rules
     for r in rules:
