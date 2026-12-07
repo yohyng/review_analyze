@@ -124,7 +124,8 @@ def test_worker_populates_db_caches_and_reuses_them(db_path):
     analysis_mode._analysis_worker(_prog(db_path))
 
     assert conn.execute("SELECT COUNT(*) FROM topic_score_cache").fetchone()[0] == 3
-    assert conn.execute("SELECT COUNT(*) FROM text_profile_cache").fetchone()[0] == 1
+    # TF-IDF は比べる施設しだいで変わる（鍵に比較相手が無い）ので保存しない
+    assert conn.execute("SELECT COUNT(*) FROM text_profile_cache").fetchone()[0] == 0
 
     # 2回目: 全施設がDBキャッシュから復元される
     prog2 = _prog(db_path)
@@ -527,3 +528,31 @@ def test_worker_puts_the_generated_summaries_back_into_the_bundle():
         "生成したページ要約を bundle に入れ直していない。build_bundle は "
         "生成前に読んでいるので、入れ直さないと生成結果が丸ごと捨てられる。"
     )
+
+
+def test_only_chosen_facilities_are_scored(db_path):
+    """2026-12-07：毎回 DB の全施設を計算していた。選んだ施設だけにする。"""
+    conn = db.get_conn(db_path)
+    prog = _prog(db_path, peers=["競合A"])
+    analysis_mode._analysis_worker(prog)
+    assert prog["error"] is None, prog["error"]
+    assert conn.execute("SELECT COUNT(*) FROM topic_score_cache").fetchone()[0] == 2
+    b = prog["result"]["an_preview"]
+    # カテゴリ別の順位も「自施設＋選んだ施設」の中（以前は DB 全施設）
+    assert all((c.total or 0) <= 2 for c in b["category_scores"])
+
+
+def test_calibration_reference_can_differ_from_the_scored_set():
+    from src import topic_score as ts
+
+    def res(v):
+        return ts.TopicScoreResult(
+            topics=[ts.TopicScore(name="展示", weight=1, avg_score=v, total_score=v,
+                                  salience=1.0, sentiment=v / 100)],
+            overall_score=v, n_reviews=10, n_sentences=10, backend="lightweight",
+            empty=False)
+    ref = {f"f{i}": res(40 + i * 3) for i in range(10)}
+    mine = {"f9": ref["f9"]}
+    a, ok = ts.calibrate_matrix(dict(mine), reference=ref)
+    b, _ = ts.calibrate_matrix(dict(ref))
+    assert ok and a["f9"].sentiment_by_topic() == b["f9"].sentiment_by_topic()

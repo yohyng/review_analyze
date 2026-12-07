@@ -1239,6 +1239,12 @@ def _analysis_worker(prog: dict) -> None:
         n_wt  = prog["_n_with_text"]
         all_names = prog["_all_names"]
         pkey  = prog["_prof_key"]
+        # 計算するのは「分析する施設＋比べる施設」だけ（2026-12-07）。
+        #   以前は DB の全施設（178）を毎回計算していた。資料には市場との比較は
+        #   出さないのに、DB に施設が増えるほど全員の分析が遅くなる作りだった。
+        #   比べる施設が無い（旧・市場モード）ときだけ従来どおり全施設。
+        _sel_peers0 = [p for p in (prog.get("_peers_for_bundle") or []) if p != tgt]
+        _chosen = [tgt] + _sel_peers0 if _sel_peers0 else list(all_names)
 
         # ②-b  日本語以外の本文を和訳する。**ここより後ろの全部が影響を
         #      受けるので、スコア計算より前に通す。** 英語の本文をそのまま
@@ -1281,10 +1287,10 @@ def _analysis_worker(prog: dict) -> None:
                 "SELECT id FROM facility WHERE name = ?", (tgt,)
             ).fetchone()
             _tgt_fid = _tgt_fid_row["id"] if _tgt_fid_row else None
-            _tp_cached = (
-                db.get_text_profile_cache(tconn, _tgt_fid, n_wt)
-                if _tgt_fid else None
-            )
+            # DB の保存分は「全施設と比べた」ときのもので、比較相手が鍵に
+            # 入っていない。比較施設だけで作るようになった（2026-12-07）ので
+            # 読まない。6施設以内なら作り直しても数秒。
+            _tp_cached = None
             if _tp_cached:
                 prog["detail"] = f"「{tgt}」のキーワードプロファイル — DBキャッシュから読み込み中"
                 _tfidf_recs = json.loads(_tp_cached["tfidf_json"])
@@ -1312,30 +1318,18 @@ def _analysis_worker(prog: dict) -> None:
             else:
                 prog["detail"] = f"「{tgt}」の本文 {n_wt:,} 件からキーワードを抽出中"
                 def _tp_cb(k, n, name, n_txt):
-                    prog["detail"] = (f"特徴キーワードの比較用に全 {n} 施設の口コミを解析中"
-                                      f"（{k}/{n} 施設：{name} {n_txt:,} 件）"
-                                      "・解析結果は保存されるので2回目からは速くなります")
+                    prog["detail"] = (f"特徴キーワードを比べる施設と比較中"
+                                      f"（{k}/{n} 施設：{name} {n_txt:,} 件）")
                     prog["frac"] = 0.05 + 0.45 * k / max(n, 1)
-                _profile = text_analysis.build_profile(tconn, tgt, top_n=20,
-                                                       progress_cb=_tp_cb)
-                if _tgt_fid and not _profile.empty:
-                    try:
-                        db.set_text_profile_cache(
-                            tconn, _tgt_fid, n_wt,
-                            json.dumps(_profile.tfidf_keywords.to_dict("records")),
-                            json.dumps(_profile.bigrams.to_dict("records")),
-                            json.dumps(_profile.trigrams.to_dict("records")),
-                            json.dumps(_profile.high_rated),
-                            json.dumps(_profile.low_rated),
-                        )
-                    except Exception:
-                        pass
+                _profile = text_analysis.build_profile(
+                    tconn, tgt, top_n=20, progress_cb=_tp_cb,
+                    corpus_names=_chosen if _sel_peers0 else None)
         ss_out[pkey] = _profile
 
         # ③-b  全施設の感情スコア行列
         #   優先順: session_state / @st.cache_data → DBキャッシュ → 計算
         prebuilt = prog.get("_cached_matrix")
-        total_fac = len(all_names)
+        total_fac = len(_chosen)
         if prebuilt:
             matrix = prebuilt
             prog["detail"] = f"感情スコア {total_fac} 施設 — セッションキャッシュから読み込み完了"
@@ -1355,7 +1349,7 @@ def _analysis_worker(prog: dict) -> None:
 
             # 本文も同じ理由でまとめて読む。キャッシュに無い施設だけを引く。
             _todo = [
-                n for n in all_names
+                n for n in _chosen
                 if fac_info.get(n) and tuple(fac_info[n]) not in cache_all
             ]
             if _todo:
@@ -1365,7 +1359,7 @@ def _analysis_worker(prog: dict) -> None:
             matrix = {}
             pending_cache: list[tuple] = []
             n_cached, n_computed = 0, 0
-            for i, fname in enumerate(all_names):
+            for i, fname in enumerate(_chosen):
                 if prog.get("cancelled"):
                     return          # 別の分析が始まったので、ここで手を引く
                 fid_n = fac_info.get(fname)
@@ -1431,7 +1425,24 @@ def _analysis_worker(prog: dict) -> None:
         # calibrate_matrix は冪等なので、build_bundle 側が再度呼んでも
         # 二重には掛からない。
         if config.SCORE_CALIBRATION:
-            matrix, _ = topic_score.calibrate_matrix(matrix)
+            # 較正の基準は「誰と比べたかで点数が変わらない」よう母集団全体のまま。
+            # ただし全施設を計算し直すのではなく、DB に保存済みのスコアを使う
+            # （上で1クエリで読んだ cache_all。重い計算は選んだ施設だけ）。
+            _ref = dict(matrix)
+            if prebuilt is None:
+                _id2name = {v[0]: k for k, v in fac_info.items()}
+                for (fid_, _n), row in cache_all.items():
+                    nm = _id2name.get(fid_)
+                    if nm and nm not in _ref and fac_info[nm][1] == _n:
+                        try:
+                            _ref[nm] = topic_score.TopicScoreResult(
+                                topics=[topic_score.TopicScore(**t)
+                                        for t in json.loads(row["topics_json"])],
+                                overall_score=row["overall_score"], n_reviews=_n,
+                                n_sentences=row["n_sentences"], backend="db_cache")
+                        except Exception:
+                            continue    # 壊れた保存分は基準から外すだけ
+            matrix, _ = topic_score.calibrate_matrix(matrix, reference=_ref)
 
         _ts_result = matrix.get(tgt) or topic_score.analyze_facility(tconn, tgt)
 
@@ -1855,14 +1866,16 @@ def render():
         _all_names = _all_facility_names()
         _n_fac = len(_all_names)
         _sig = _topic_sig()
-        _prof_key = f"_vb_profile_{_target}_{hash(_sig)}"
+        # 比較相手で TF-IDF もスコア行列も変わるので、キーに比較施設を入れる
+        _peer_sig = tuple(sorted(_peers_for_bundle or []))
+        _prof_key = f"_vb_profile_{_target}_{hash((_sig, _peer_sig))}"
         _cached_profile = st.session_state.get(_prof_key)
         # キャッシュ確認は session_state のみ。
         # ここで data.topic_matrix_cached(_sig) を呼んではいけない： @st.cache_data は
         # ミス時に「全施設ぶんを同期計算」するため、ワーカー起動前にメインスレッドを
         # 数分ブロックし、進捗カードが止まったまま固まる。クロスセッションの永続化は
         # DB の topic_score_cache（施設単位・進捗表示あり）が担当する。
-        _matrix_ss_key = f"_vb_matrix_{hash(_sig)}"
+        _matrix_ss_key = f"_vb_matrix_{hash((_sig, _target, _peer_sig))}"
         _cached_matrix = st.session_state.get(_matrix_ss_key) or None
 
         # Init shared progress dict (thread writes to this directly)

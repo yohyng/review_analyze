@@ -684,7 +684,7 @@ def is_calibrated(result) -> bool:
     return bool(result is not None and str(result.backend).endswith(CALIBRATED_SUFFIX))
 
 
-def calibrate_matrix(matrix: dict) -> tuple[dict, bool]:
+def calibrate_matrix(matrix: dict, reference: Optional[dict] = None) -> tuple[dict, bool]:
     """行列全体を較正する。戻り値は (較正後の行列, 表示値が較正済みか)。
 
     **冪等**。すでに較正済みの行列を渡しても二重に較正しない。
@@ -699,7 +699,9 @@ def calibrate_matrix(matrix: dict) -> tuple[dict, bool]:
     usable = [r for r in matrix.values() if r is not None]
     if usable and all(is_calibrated(r) for r in usable):
         return matrix, True
-    stats = calibration_stats(matrix)
+    # reference：基準の分布だけに使う施設（較正するのは matrix の施設だけ）。
+    #   分析では「選んだ施設だけ計算し、基準は保存済みの全施設」にするため。
+    stats = calibration_stats(reference if reference else matrix)
     if not stats:
         return matrix, False
     return ({n: (calibrate_result(r, stats) if r is not None else None)

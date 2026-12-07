@@ -551,7 +551,9 @@ def build_bundle(
         "topic_values": topic_values,
         # カテゴリ別のスコアと順位（7カテゴリ）。軸を入れ替えても
         # src/categories.py の CATEGORIES を直せば集計側は変わらない。
-        "category_scores": _category_scores(target, valid_all),
+        # 順位の母数は比較の範囲（指定競合なら自施設＋選んだ施設）。以前は
+        # valid_all（DB全施設）で、新しい資料に唯一「市場内の順位」が残っていた。
+        "category_scores": _category_scores(target, valid),
         "overall_sentiment": overall_score,
         "n_sentences": ts.n_sentences if (ts and not ts.empty) else 0,
         # APPENDIX — 比較対象（ピア）施設の一覧

@@ -233,12 +233,15 @@ def _fetch_reviews(conn: sqlite3.Connection, facility_name: str) -> list[str]:
     return [r[0] for r in rows]
 
 
-def _fetch_all_reviews(conn: sqlite3.Connection) -> dict[str, list[str]]:
-    rows = conn.execute(
-        """SELECT f.name, COALESCE(r.text_ja, r.text) AS text FROM review r
-           JOIN facility f ON f.id = r.facility_id
-           WHERE r.text IS NOT NULL AND r.text != ''""",
-    ).fetchall()
+def _fetch_all_reviews(conn: sqlite3.Connection, names=None) -> dict[str, list[str]]:
+    sql = ("SELECT f.name, COALESCE(r.text_ja, r.text) AS text FROM review r "
+           "JOIN facility f ON f.id = r.facility_id "
+           "WHERE r.text IS NOT NULL AND r.text != ''")
+    args: tuple = ()
+    if names:
+        sql += f" AND f.name IN ({','.join('?' * len(names))})"
+        args = tuple(names)
+    rows = conn.execute(sql, args).fetchall()
     out: dict[str, list[str]] = {}
     for name, text in rows:
         out.setdefault(name, []).append(text)
@@ -350,7 +353,11 @@ def build_profile(
     facility_name: str,
     top_n: int = 20,
     progress_cb=None,
+    corpus_names=None,
 ) -> TextProfile:
+    """corpus_names：TF-IDF で比べる相手（対象施設を含む）。None なら DB の全施設。
+    分析では「分析する施設＋比べる施設」を渡す（全施設の形態素解析で数分
+    止まって見えた・資料は指定施設との比較なので、2026-12-07）。"""
     reviews = _fetch_reviews(conn, facility_name)
     if not reviews:
         return TextProfile(
@@ -364,7 +371,7 @@ def build_profile(
             empty=True,
         )
 
-    all_reviews = _fetch_all_reviews(conn)
+    all_reviews = _fetch_all_reviews(conn, corpus_names)
     high, low = _rated_samples(conn, facility_name)
 
     return TextProfile(
