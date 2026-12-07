@@ -292,20 +292,27 @@ def generate_insights(prompt: str, api_key: str) -> InsightResult:
 # 汎用: Gemini に JSON を返させる
 # --------------------------------------------------------------------------- #
 def call_json(prompt: str, api_key: str, *, max_tokens: int = 1500,
-              temperature: float = 0.3):
+              temperature: float = 0.3, _retried: bool = False):
     """Gemini を呼び、JSON をパースして返す。失敗時は (None, エラー文字列)。
 
     Returns (data, error)。data は dict か list。
+
+    2026-12-07、本番で和訳 120件と戦略提案が「JSONの解析に失敗しました」だけを
+    出して落ちた。理由が分からないので、次のようにした:
+      - responseMimeType を JSON にして、前置きやコードフェンスを付けさせない
+      - 出力枠で途中切れ（finishReason=MAX_TOKENS）なら、枠を倍にして1回だけやり直す
+      - それでも読めなければ、理由と返答の頭・末尾をエラーに入れる
     """
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": temperature,
             "maxOutputTokens": max_tokens,
+            "responseMimeType": "application/json",
         },
     }
     try:
-        resp = _post(payload, api_key, 60)
+        resp = _post(payload, api_key, 90)
         resp.raise_for_status()
     except requests.exceptions.HTTPError:
         return None, f"API エラー ({resp.status_code}): {_extract_api_error(resp)}"
@@ -313,15 +320,49 @@ def call_json(prompt: str, api_key: str, *, max_tokens: int = 1500,
         return None, f"通信エラー: {e}"
 
     try:
-        raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-    except (KeyError, IndexError) as e:
+        cand = resp.json()["candidates"][0]
+    except (KeyError, IndexError, ValueError) as e:
         return None, f"レスポンスの解析に失敗: {e}"
+    finish = str(cand.get("finishReason") or "")
+    raw = "".join(p.get("text", "") for p in
+                  (cand.get("content") or {}).get("parts") or []).strip()
 
+    data = parse_json_loose(raw)
+    if data is not None:
+        return data, ""
+    if finish == "MAX_TOKENS" and not _retried:
+        return call_json(prompt, api_key, max_tokens=min(max_tokens * 2, 32000),
+                         temperature=temperature, _retried=True)
+    why = {"MAX_TOKENS": f"出力が長すぎて途中で切れました（上限 {max_tokens} トークン）",
+           "SAFETY": "安全フィルタで止められました",
+           "RECITATION": "引用の制限で止められました"}.get(finish, f"終了理由 {finish or '不明'}")
+    head, tail = raw[:80].replace("\n", " "), raw[-60:].replace("\n", " ")
+    return None, (f"JSONの解析に失敗しました（{why}・返答 {len(raw):,} 文字："
+                  f"「{head}」…「{tail}」）" if raw else f"JSONの解析に失敗しました（{why}・返答が空）")
+
+
+def parse_json_loose(raw: str):
+    """生成AIの返答から JSON を読む。前置き・コードフェンス・末尾カンマに耐える。"""
+    if not raw:
+        return None
+    cands = []
     m = re.search(r"```(?:json)?\s*([\s\S]+?)```", raw)
-    try:
-        return json.loads(m.group(1).strip() if m else raw), ""
-    except json.JSONDecodeError:
-        return None, "JSONの解析に失敗しました"
+    if m:
+        cands.append(m.group(1))
+    cands.append(raw)
+    # 最初の { または [ から、対応する最後の } / ] まで
+    for o, c in (("{", "}"), ("[", "]")):
+        i, j = raw.find(o), raw.rfind(c)
+        if 0 <= i < j:
+            cands.append(raw[i:j + 1])
+    for t in cands:
+        t = t.strip()
+        for variant in (t, re.sub(r",\s*([}\]])", r"\1", t)):
+            try:
+                return json.loads(variant)
+            except (json.JSONDecodeError, ValueError):
+                continue
+    return None
 
 
 # --------------------------------------------------------------------------- #

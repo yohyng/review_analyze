@@ -487,7 +487,16 @@ _TOOLTIP_CSS_SRC = f"""
 </style>
 """
 
-TOOLTIP_CSS = _css_min(_TOOLTIP_CSS_SRC)
+# ホバーで出す根拠カード。2026-12-07 に表示をやめた（利用者の判断：資料は
+# 画像で配るので効かず、画面では点線の下線とカードが図に重なって邪魔）。
+# 仕組みは残し、ここを True に戻せば復活する。
+SHOW_TOOLTIPS = False
+_TOOLTIP_OFF_CSS = (
+    "<style>[class~=vb-tip]{border-bottom:none!important;cursor:inherit!important}"
+    "[class~=vb-tip]>.vb-tipbody{display:none!important}</style>")
+# 同じ CSS に「未測定の印」「同じ観点の強調」も入っているので、丸ごと外さず
+# カードと下線だけを上書きで消す。
+TOOLTIP_CSS = _css_min(_TOOLTIP_CSS_SRC) + ("" if SHOW_TOOLTIPS else _TOOLTIP_OFF_CSS)
 
 
 def _fact(label: str, value: str) -> str:

@@ -803,8 +803,12 @@ def generate(slide: str, b: dict, api_key: str, *,
         facts=json.dumps(facts, ensure_ascii=False, indent=2, default=str),
     )
     # 7P は競合1施設につき3項目。施設数ぶん必要なので上限を分けている。
-    cap = {"default": 300, "peers": 2600, "plans": 2200, "voices": 1800,
-           "discussion": 2600, "timeline": 1000}.get(shape, 900)
+    #   日本語は1文字≒1トークン強。戦略提案（vision）は枠の指定が無く 900 で
+    #   途中切れし「JSONの解析に失敗」になっていた（2026-12-07）。余裕を持たせる。
+    #   それでも切れたら call_json が枠を倍にして1回やり直す。
+    cap = {"default": 600, "peers": 3200, "plans": 3000, "vision": 3600,
+           "voices": 2400, "discussion": 3200, "timeline": 1500,
+           "categories": 1500, "matrix": 1500}.get(shape, 1500)
     data, err = llm.call_json(prompt, api_key, max_tokens=cap, temperature=0.2)
     if err or not isinstance(data, dict):
         return Summary(slide=slide), (err or "想定外の応答")

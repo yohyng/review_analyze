@@ -240,3 +240,38 @@ def test_broken_json_splits_the_batch(monkeypatch):
     monkeypatch.setattr(translate, "_translate_batch", fake)
     got, err = translate._translate_with_retry([(i, "x") for i in range(8)], "k")
     assert err == "" and sorted(got) == list(range(8))
+
+
+def test_loose_json_parsing():
+    from src import llm
+    assert llm.parse_json_loose('前置き ```json\n{"a": [1, 2,],}\n``` 以上') == {"a": [1, 2]}
+    assert llm.parse_json_loose('結果は {"x": 1} です') == {"x": 1}
+    assert llm.parse_json_loose('{"x": 1') is None
+
+
+def test_truncated_json_retries_with_a_bigger_budget_and_explains(monkeypatch):
+    from src import llm
+
+    class R:
+        status_code = 200
+
+        def __init__(self, text, finish):
+            self._j = {"candidates": [{"finishReason": finish,
+                                       "content": {"parts": [{"text": text}]}}]}
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self._j
+
+    seen = []
+
+    def post(payload, key, timeout):
+        seen.append(payload["generationConfig"]["maxOutputTokens"])
+        return R('{"plans": [{"title": "途中', "MAX_TOKENS")
+
+    monkeypatch.setattr(llm, "_post", post)
+    data, err = llm.call_json("p", "k", max_tokens=900)
+    assert data is None and seen == [900, 1800]
+    assert "途中で切れました" in err and "1800" in err

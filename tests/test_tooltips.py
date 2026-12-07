@@ -153,3 +153,10 @@ def test_slides_without_axis_labels_still_render(tmp_path):
     for fn in (slides.slide0_disclaimer, slides.slide1_facility_info,
                slides.slide6_voices, slides.slide7_discussion):
         assert fn(b)
+
+
+def test_tooltips_are_hidden_by_default():
+    """2026-12-07：ホバーの根拠カードは出さない（仕組みは残す）。"""
+    from src import slides
+    assert slides.SHOW_TOOLTIPS is False
+    assert "[class~=vb-tip]>.vb-tipbody{display:none!important}" in slides.TOOLTIP_CSS
