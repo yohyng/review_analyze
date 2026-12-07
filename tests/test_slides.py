@@ -1292,16 +1292,6 @@ def test_both_report_shapes_render(tmp_path):
             assert fn(b), f"{fn.__name__} (detail={detail})"
 
 
-def test_setup_screen_offers_the_detail_toggle():
-    from pathlib import Path
-
-    from src.ui import analysis_mode
-
-    src = Path(analysis_mode.__file__).read_text(encoding="utf-8")
-    assert 'key="an_with_detail"' in src
-    assert 'slides.report_slides(' in src
-
-
 def test_planner_pill_is_gone_from_market_detail(tmp_path):
     """右上の「プランナー起点」は不要との判断で外した。"""
     b = _bundle(tmp_path)
@@ -1948,7 +1938,6 @@ def test_vision_name_breaks_where_intended(tmp_path):
     b["slide_summaries"] = v
     html = slides.slide8_vision(b)
     assert "上<br>下" in html
-
 
 
 def test_competitor_mode_peer_panel_says_they_were_chosen(tmp_path):

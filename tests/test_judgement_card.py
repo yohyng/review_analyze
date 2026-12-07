@@ -189,7 +189,6 @@ def test_wrong_match_has_a_way_out():
     assert "別の施設なので新しく取得する" in block
 
 
-
 # ── 0件で完了した収集（2026-11-26 名古屋市美術館で実際に起きた） ──── #
 def _done(did):
     return {"dataset_id": did, "dataset_name": "館", "status": kaizode.STATUS_DONE}
@@ -348,41 +347,7 @@ def test_card_shows_last_update_and_schedule(monkeypatch):
     assert "最終収集" not in html          # updated_at は名前変更でも動く
 
 
-# ── 口コミが無い間は設定を出さない（2026-11-26「情報量多すぎて煩雑」） ── #
-def _selected_block():
-    i = SRC.index("# ── 選択済み：施設カード + 分析タイプ選択 + 実行ボタン ──")
-    return SRC[i:SRC.index("# RUNNING (analysis + report generation)", i)]
-
-
-def test_setup_controls_wait_for_reviews():
-    """比較の方式・比較施設・レポート構成は、口コミが入ってから出す。"""
-    blk = _selected_block()
-    gate = blk.index("if _stats_ok:")
-    for label in ("指定競合との比較", "マーケット比較", "比較施設を選択",
-                  "「詳細」ページも作る", "レポートは全"):
-        assert blk.index(label) > gate, label
-
-
-def test_no_warning_on_top_of_the_progress_card():
-    """収集中は進捗カードが状況を言う。警告を重ねない。"""
-    blk = _selected_block()
-    assert 'st.warning("この施設には口コミデータがありません。")' not in blk
-    assert 'if not st.session_state.get(f"an_kz_ongoing::{_target}"):' in blk
-
-
-def test_reselect_is_always_offered():
-    blk = _selected_block()
-    assert blk.count('key="an_reselect"') == 1
-
-
 # ── 再描画あたりの DB 問い合わせ（2026-11-26「画面切り替えがもっさり」） ── #
-def test_setup_screen_reads_facility_stats_through_the_cache():
-    """設定画面は何か押すたびに再描画される。素で呼ぶと1回4問い合わせ。"""
-    blk = _selected_block()
-    assert "db.facility_stats(" not in blk
-    assert "data.facility_stats(_target)" in blk
-    assert "_nmsi_run.get_result(" not in blk
-    assert "data.has_nmsi(_target)" in blk
 
 
 def test_mode_buttons_change_state_in_on_click():
@@ -418,29 +383,9 @@ def test_clear_list_caches_covers_the_stats():
     assert "facility_stats.clear()" in blk and "has_nmsi.clear()" in blk
 
 
-def test_hot_path_buttons_rerun_once():
-    """よく通る導線のボタンは on_click で状態を変える（再描画1回で済む）。"""
-    for key, cb in (("an_go_ready", "_set_state"), ("an_run", "_set_state"),
-                    ("an_reselect", "_reselect"), ("an_back_top", "_set_state"),
-                    ("an_back_main", "_set_state")):
-        i = SRC.index(f'key="{key}"')
-        assert f"on_click={cb}" in SRC[i:i + 250], key
-        # 戻り値を見て st.rerun() する形が残っていないこと
-        assert "st.rerun()" not in SRC[i:i + 250], key
-
-
 def test_reselect_clears_the_search_box_before_it_renders():
     blk = SRC[SRC.index("def _reselect"):SRC.index("def _resolve_kaizode_key")]
     assert 'st.session_state["an_target"] = None' in blk
     assert 'st.session_state.pop("an_search", None)' in blk
 
 
-
-def test_market_mode_is_hidden_but_kept():
-    """市場比較は画面に出さない。機能は残す（2026-11-30）。"""
-    from pathlib import Path
-    from src.ui import analysis_mode as am
-    assert am.SHOW_MARKET_MODE is False
-    src = Path("src/ui/analysis_mode.py").read_text(encoding="utf-8")
-    assert "if SHOW_MARKET_MODE:" in src
-    assert callable(am._market_mode_cards)

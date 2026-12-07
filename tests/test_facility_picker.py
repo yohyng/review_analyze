@@ -1,0 +1,119 @@
+"""施設選択画面（src/facility_picker.py ＋ src/ui/setup_screen.py）。"""
+from __future__ import annotations
+
+import csv
+import io
+import sqlite3
+from pathlib import Path
+
+from src import db
+from src import facility_picker as fp
+
+SCREEN = Path("src/ui/setup_screen.py").read_text(encoding="utf-8")
+
+
+def _conn():
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    db.init_db(c)
+    return c
+
+
+def _fac(c, name, cat="", reviews=()):
+    cur = c.execute("INSERT INTO facility(name, category) VALUES(?, ?)", (name, cat))
+    fid = cur.lastrowid
+    for i, (rating, date, text) in enumerate(reviews):
+        c.execute("INSERT INTO review(facility_id, review_id, rating, text, review_date, "
+                  "reviewer_name) VALUES(?,?,?,?,?,?)",
+                  (fid, f"{name}-{i}", rating, text, date, "実在しそうな名前"))
+    return fid
+
+
+def test_cards_are_loaded_in_one_query_with_count_rating_period():
+    c = _conn()
+    _fac(c, "A館", "科学館", [(5, "2024-01-03", "よい"), (3, "2026-11-20", "ふつう")])
+    _fac(c, "B館")
+    cards = fp.load_cards(c)
+    a = cards["A館"]
+    assert (a.count, a.rating_label, a.period_label) == (2, "4.0", "2024/01〜2026/11")
+    b = cards["B館"]
+    assert not b.collected and b.count_label == "—" and b.period_label == "—"
+
+
+def test_samples_shrink_instead_of_refilling():
+    """2 のサンプルは選んだぶんだけ 6→5→… と減る（埋め直さない）。"""
+    c = _conn()
+    for i in range(10):
+        _fac(c, f"施設{i}", f"種類{i}", [(4, "2025-01-01", "x")] * (10 - i))
+    cards = fp.load_cards(c)
+    six = fp.samples(cards, 6)
+    assert len(six) == 6
+    assert fp.samples(cards, 6, exclude=six[:2]) == six[2:]
+
+
+def test_samples_prefer_the_named_examples_and_skip_uncollected():
+    c = _conn()
+    _fac(c, "多摩六都科学館", "科学館", [(4, "2025-01-01", "x")])
+    _fac(c, "大きな施設", "科学館", [(4, "2025-01-01", "x")] * 50)
+    _fac(c, "ニンテンドーミュージアム", "企業", [])          # 口コミ未取得
+    cards = fp.load_cards(c)
+    s = fp.samples(cards, 3)
+    assert s[0] == "多摩六都科学館"
+    assert "ニンテンドーミュージアム" not in s
+
+
+def test_search_finds_by_reading():
+    c = _conn()
+    _fac(c, "多摩六都科学館", "", [(4, "2025-01-01", "x")])
+    cards = fp.load_cards(c)
+    assert fp.find(cards, "たまろくと") == ["多摩六都科学館"]
+    assert fp.find(cards, "たまろくと", exclude=["多摩六都科学館"]) == []
+
+
+def test_run_needs_target_peer_and_no_uncollected():
+    c = _conn()
+    _fac(c, "A", "", [(4, "2025-01-01", "x")])
+    _fac(c, "B", "", [(4, "2025-01-01", "x")])
+    _fac(c, "C")
+    cards = fp.load_cards(c)
+    s = fp.summary(cards, "A", ["B", "C"])
+    assert s == {"facilities": 3, "reviews": 2, "uncollected": ["C"]}
+    # 画面側：揃うまで「分析する」は押せない
+    assert 'ready = bool(target) and bool(peers) and not s["uncollected"]' in SCREEN
+
+
+def test_csv_has_no_reviewer_names_and_opens_in_excel():
+    c = _conn()
+    _fac(c, "A館", "", [(5, "2026-01-01", 'とても"よい"')])
+    raw = fp.reviews_csv(c, ["A館"])
+    assert raw.startswith("﻿".encode("utf-8"))           # Excel 用の BOM
+    rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+    assert rows[0] == list(fp.CSV_COLUMNS)
+    assert rows[1][0] == "A館" and rows[1][4] == 'とても"よい"'
+    assert "実在しそうな名前" not in raw.decode("utf-8")
+
+
+def test_screen_never_offers_market_mode():
+    """比較は選んだ施設だけ（2026-11-30）。機能とフラグは analysis_mode に残っている。"""
+    from src.ui import analysis_mode as am
+    assert am.SHOW_MARKET_MODE is False and callable(am._market_mode_cards)
+    assert '"an_analysis_type"] = "competitor"' in SCREEN
+    assert "market" not in SCREEN
+
+
+def test_buttons_change_state_in_on_click():
+    """`if st.button: ...; st.rerun()` だと押すたびに再描画が2回走る。"""
+    assert "st.rerun()" not in SCREEN
+    assert SCREEN.count("on_click=") >= 5
+
+
+def test_no_mock_only_labels_in_production():
+    for s in ("ラフモック", "テスト：", "resetDino", "resetFukui"):
+        assert s not in SCREEN
+        assert s not in Path("app.py").read_text(encoding="utf-8")
+
+
+def test_picker_cards_are_cleared_on_writes():
+    src = Path("src/ui/data.py").read_text(encoding="utf-8")
+    i = src.index("def clear_list_caches")
+    assert "picker_cards.clear()" in src[i:]

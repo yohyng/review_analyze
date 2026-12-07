@@ -129,13 +129,6 @@ def test_failed_add_does_not_rotate_the_key(ss):
     assert am.peer_widget_key() == before
 
 
-def test_search_box_and_multiselect_share_the_nonce(ss):
-    """どちらも同じ合図で組み直す（片方だけ残ると噛み合わない）。"""
-    src = SRC[SRC.index("def _peer_add_panel"):SRC.index("def _onboard_panel")]
-    assert "_box = f\"{PEER_SEARCH}_{_nonce}\"" in src
-    assert "key=peer_widget_key()" in SRC
-
-
 def test_add_peer_refuses_duplicates_and_overflow(ss):
     ss[am.PEERS_KEY] = ["A館"]
     assert am.add_peer("A館") is False

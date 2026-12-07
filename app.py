@@ -119,31 +119,25 @@ if _is_an:
         "[data-testid='collapsedControl']{display:none!important;}</style>")
     # Header is hidden during the analysis run so the loading overlay stands alone.
     if st.session_state["an_screen"] != "running":
-        _hc1, _hc2 = st.columns([2.3, 1])
-        with _hc1:
-            _html(f"""
-            <div style="display:flex;align-items:center;gap:11px;padding:2px 0 6px;">
-              <div style="width:38px;height:38px;border-radius:11px;background:{ACCENT};
-                          display:flex;align-items:center;justify-content:center;
-                          color:#fff;font-weight:800;font-size:17px;flex:none;">V</div>
-              <div style="line-height:1.2;">
-                <div style="font-weight:800;font-size:18px;color:#16202B;letter-spacing:-.01em;">VoiceBAUM</div>
-                <div style="font-size:11.5px;color:#8A9098;">口コミから、施設の実力を可視化する</div>
-              </div>
-            </div>
-            """)
-        with _hc2:
-            _tt1, _tt2, _tt3 = st.columns([1, 1, 0.7])
-            with _tt1:
-                st.button("分析", type="primary", width="stretch", key="hdr_an")
-            with _tt2:
-                if st.button("管理", type="secondary", width="stretch", key="hdr_adm"):
+        # ピンクの帯に白抜きの VoiceBAUM（2026-12 の施設選択画面に合わせた）。
+        #   管理モードへの入口だけ右端に残す。英語表示ボタンは未実装のまま
+        #   トーストを出すだけだったので外した。
+        _html("""<style>
+        .st-key-vb_header{background:#E8386A;border-radius:0 0 12px 12px;padding:10px 20px;
+          margin:0 0 4px}
+        .st-key-vb_header [data-testid="stButton"] button{background:transparent!important;
+          color:#fff!important;border:1.5px solid rgba(255,255,255,.7)!important;
+          min-height:34px;font-weight:700}
+        </style>""")
+        with st.container(key="vb_header"):
+            _hc1, _hc2 = st.columns([6, 1], vertical_alignment="center")
+            with _hc1:
+                _html('<div style="font-size:22px;font-weight:800;color:#fff;'
+                      'letter-spacing:.01em">VoiceBAUM</div>')
+            with _hc2:
+                if st.button("管理", width="stretch", key="hdr_adm"):
                     st.session_state["app_mode"] = "admin"
                     st.rerun()
-            with _tt3:
-                if st.button("EN", type="secondary", width="stretch", key="hdr_en"):
-                    st.toast("英語表示は今後対応予定です。", icon="🌐")
-        _html("<hr style='margin:6px 0 4px;'>")
 
 else:
     # ── 管理モードはログイン必須（メール＋パスワードのアカウント制）── #

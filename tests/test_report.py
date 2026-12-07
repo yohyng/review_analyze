@@ -102,23 +102,3 @@ def _setup_css() -> str:
     return src[start:src.index('""")', start)]
 
 
-def test_search_box_styles_the_wrapper_not_the_input():
-    css = _setup_css()
-    assert 'div[data-baseweb="input"]{' in css, (
-        "枠・角丸・影はラッパ側に当てること（input に直接だと器からはみ出す）"
-    )
-    tail = css.split('div[data-testid="stTextInput"] input{')[-1]
-    assert "height:60px" not in tail, "input 側に固定の高さを戻さない"
-
-
-def test_search_box_container_reserves_room_for_the_frame():
-    """器の高さを確保しないと、枠の下端が次の要素に隠れる。"""
-    css = _setup_css()
-    assert 'div[data-testid="stTextInput"]{ min-height:64px!important; }' in css
-
-
-def test_inner_base_input_is_transparent():
-    """内側の base-input は白で塗るので、透過させないと角丸と虫めがねが隠れる。"""
-    css = _setup_css()
-    assert 'div[data-baseweb="base-input"]{' in css
-    assert "background:transparent!important" in css

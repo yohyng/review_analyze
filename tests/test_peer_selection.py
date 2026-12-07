@@ -14,30 +14,12 @@ target/comparison の2値しかなく「どの施設の競合か」を持たな�
 from __future__ import annotations
 
 import ast
-import re
 from pathlib import Path
 
 from src import analysis, db
 from src.ui import analysis_mode
 
 SRC = Path(analysis_mode.__file__).read_text()
-
-
-def test_run_button_is_disabled_when_no_peer_is_selected():
-    m = re.search(r'key="an_run",?\s*\n?\s*disabled=([^)\n]+)', SRC)
-    assert m, "実行ボタンに disabled が付いていない"
-    assert "_run_block" in m.group(1), (
-        "実行ボタンが競合未選択を見ていない: " + m.group(1)
-    )
-
-
-def test_the_block_reason_is_set_when_competitor_mode_has_no_peers():
-    # _run_block が「competitor かつ選択0件」で立つこと
-    assert 'if not _selected_peers:' in SRC
-    i = SRC.index("if not _selected_peers:")
-    tail = SRC[i:i + 420]
-    assert "_run_block" in tail, "未選択時に理由が立たない"
-    assert "マーケット比較" in tail, "代わりに何を押せばよいか書かれていない"
 
 
 def test_no_silent_default_peers():

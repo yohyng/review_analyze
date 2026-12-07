@@ -97,6 +97,17 @@ def has_nmsi(name: str) -> bool:
         return False
 
 
+@st.cache_data(ttl=STATS_TTL, show_spinner=False)
+def picker_cards():
+    """施設選択画面のカード材料（口コミ・平均★・期間）を全施設ぶん（STATS_TTL）。
+
+    画面で何か押すたびに再描画されるので、素で呼ぶと押すたびに全口コミの
+    集計が1往復走る。取り込み・削除のたびに clear_list_caches() で消える。
+    """
+    from src import facility_picker  # noqa: PLC0415
+    return facility_picker.load_cards(get_conn())
+
+
 def clear_list_caches() -> None:
     """施設を追加/削除した直後に呼んでリスト系キャッシュを即時無効化。"""
     all_facility_names.clear()
@@ -105,6 +116,7 @@ def clear_list_caches() -> None:
     topic_sig.clear()
     facility_stats.clear()
     has_nmsi.clear()
+    picker_cards.clear()
 
 
 @st.cache_data(show_spinner=False)
