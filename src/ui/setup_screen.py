@@ -38,11 +38,27 @@ SLOT_H = 196              # 2 の枠の高さ
 
 CSS = f"""
 <style>
-.block-container{{padding-top:1.2rem!important;padding-bottom:140px!important;max-width:1440px!important}}
+/* 画面案（モック）と同じ書体・地色。Streamlit 既定の書体だと詰まって見えた */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700;800&display=swap');
+.stApp,[data-testid="stAppViewContainer"],[data-testid="stMain"]{{background:#F4F5F8!important}}
+.stApp,.stApp p,.stApp div,.stApp input,.stApp button,.stApp label{{
+  font-family:'Noto Sans JP',sans-serif!important}}
+[data-testid="stMainBlockContainer"]{{padding-top:0!important;padding-bottom:140px!important;
+  max-width:1440px!important}}
+[data-testid="stHeader"]{{display:none!important}}
+/* 検索窓（モック：白・細い枠・角丸10px・16px） */
+.stApp div[data-testid="stTextInput"] div[data-baseweb="input"]{{background:#fff!important;
+  border:1px solid #C9CDD6!important;border-radius:10px!important}}
+.stApp div[data-testid="stTextInput"] div[data-baseweb="input"]:focus-within{{
+  border-color:{PINK}!important;box-shadow:0 0 0 2px rgba(232,56,106,.25)!important}}
+.stApp div[data-testid="stTextInput"] div[data-baseweb="base-input"]{{background:transparent!important}}
+.stApp div[data-testid="stTextInput"] input{{font-size:16px!important;padding:12px 14px!important;
+  background:transparent!important}}
+.block-container{{padding-top:0!important;padding-bottom:140px!important;max-width:1440px!important}}
 .vb-sec{{display:flex;align-items:center;gap:12px;margin:18px 0 10px}}
 .vb-num{{width:28px;height:28px;border-radius:50%;color:#fff;font-weight:800;
   display:inline-flex;align-items:center;justify-content:center;font-size:14px}}
-.vb-h{{margin:0;font-size:22px;font-weight:800;color:{INK}}}
+.vb-h{{margin:0;font-size:22px;font-weight:800;color:{INK};line-height:1.3}}
 .vb-card{{background:#fff;border:1px solid {LINE};border-radius:12px;padding:14px 16px;
   display:flex;flex-direction:column;gap:10px;box-sizing:border-box;color:{INK}}}
 .vb-name{{font-weight:800;line-height:1.35}}
@@ -58,7 +74,11 @@ CSS = f"""
    key 付きのウィジェットは要素の器に st-key-<key> が付くので、器ごと重ねる */
 [class*="st-key-vbhit_"]{{position:relative}}
 [class*="st-key-t_btn_"],[class*="st-key-p_btn_"]{{position:absolute!important;inset:0;z-index:2}}
-[class*="st-key-t_btn_"] button,[class*="st-key-p_btn_"] button{{width:100%;height:100%;opacity:0;cursor:pointer}}
+/* 器だけ広げても、中の stButton／ツールチップの入れ物／button が小さいままだと
+   クリックは器の空き地に落ちて何も起きない（2026-12-07 実際に選べなかった）。
+   中の要素を全部カードの大きさに広げる */
+[class*="st-key-t_btn_"] *,[class*="st-key-p_btn_"] *{{width:100%!important;height:100%!important;max-width:none!important}}
+[class*="st-key-t_btn_"] button,[class*="st-key-p_btn_"] button{{opacity:0;cursor:pointer;margin:0;padding:0}}
 [class*="st-key-vbhit_"]:hover .vb-card{{border-color:{PINK};box-shadow:0 2px 10px rgba(232,56,106,.15)}}
 /* × ボタンはカードの右上に置く */
 [class*="st-key-vbx_"]{{position:relative}}
@@ -69,8 +89,9 @@ CSS = f"""
 .st-key-vb_footer{{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;
   border-top:1px solid {LINE};box-shadow:0 -4px 16px rgba(20,30,40,.06);padding:12px 24px}}
 .st-key-vb_footer > div{{max-width:1440px;margin:0 auto}}
-.st-key-vb_run button{{background:{PINK}!important;border-color:{PINK}!important;color:#fff!important;
-  font-weight:800!important;min-height:48px}}
+.st-key-vb_run button{{background:{PINK}!important;border-color:{PINK}!important;min-height:48px}}
+.st-key-vb_run button p{{color:#fff!important;font-weight:800!important;font-size:16px!important}}
+.st-key-vb_dl button p{{color:{NAVY}!important;font-weight:700!important;font-size:15px!important}}
 .st-key-vb_run button:disabled{{background:#C9CDD6!important;border-color:#C9CDD6!important}}
 .st-key-vb_dl button{{background:#fff!important;color:{NAVY}!important;border:1.5px solid {NAVY}!important;
   font-weight:700!important;min-height:48px}}
@@ -157,7 +178,7 @@ def card_html(c: fp.Card, *, size: str = "m", height: int | None = None) -> str:
 
 def _section(num: str, title: str, color: str, right: str = "") -> None:
     _html(f'<div class="vb-sec"><span class="vb-num" style="background:{color}">{num}</span>'
-          f'<h2 class="vb-h">{escape(title)}</h2>'
+          f'<div class="vb-h">{escape(title)}</div>'
           f'<span style="margin-left:auto;font-size:14px;font-weight:800;color:{NAVY}">'
           f'{escape(right)}</span></div>')
 
@@ -242,6 +263,7 @@ def render(conn, names: list[str]) -> None:
 
     full = len(peers) >= fp.MAX_PEERS
     no_target = not target
+    _html('<div style="height:6px"></div>')
     pq = st.text_input(
         "比べる施設を探す", key="an_psearch", label_visibility="collapsed",
         placeholder="施設名を入れて Enter", disabled=no_target or full,

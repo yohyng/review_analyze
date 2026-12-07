@@ -117,3 +117,16 @@ def test_picker_cards_are_cleared_on_writes():
     src = Path("src/ui/data.py").read_text(encoding="utf-8")
     i = src.index("def clear_list_caches")
     assert "picker_cards.clear()" in src[i:]
+
+
+def test_hit_button_fills_the_whole_card():
+    """器だけ重ねても、中のボタンが小さいとクリックは空き地に落ちる
+    （2026-12-07 実際にカードを押しても選べなかった）。中身ごと広げる。"""
+    assert '[class*="st-key-t_btn_"] *' in SCREEN
+    assert "height:100%!important" in SCREEN
+
+
+def test_style_only_blocks_take_no_gap():
+    """<style> だけの要素が16pxずつ隙間を取り、ヘッダーの上が空いていた。"""
+    app = Path("app.py").read_text(encoding="utf-8")
+    assert "style:only-child){display:none}" in app

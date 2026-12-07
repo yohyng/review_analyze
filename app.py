@@ -123,8 +123,19 @@ if _is_an:
         #   管理モードへの入口だけ右端に残す。英語表示ボタンは未実装のまま
         #   トーストを出すだけだったので外した。
         _html("""<style>
-        .st-key-vb_header{background:#E8386A;border-radius:0 0 12px 12px;padding:10px 20px;
-          margin:0 0 4px}
+        /* <style> だけを描く要素は高さ0だが、縦の並びの隙間（16px）は取る。
+           ヘッダーの上に3つ並んで48px空いていた。器を消しても style は効く */
+        [data-testid="stElementContainer"]:has(> [data-testid="stMarkdown"]
+          [data-testid="stMarkdownContainer"] > style:only-child){display:none}
+        .st-key-vb_header{background:#E8386A;border-radius:0;padding:12px 24px;
+          width:100vw!important;max-width:100vw!important;margin:0 0 8px calc(50% - 50vw)!important}
+        .st-key-vb_header > div{max-width:1440px;margin:0 auto}
+        .st-key-vb_header [data-testid="stHorizontalBlock"]{align-items:center}
+        .st-key-vb_header [data-testid="stMarkdownContainer"],
+        .st-key-vb_header [data-testid="stElementContainer"]{margin:0!important}
+        .st-key-vb_header [data-testid="stButton"]{display:flex;justify-content:flex-end}
+        .st-key-vb_header [data-testid="stButton"] button{width:auto!important;padding:0 18px}
+        .st-key-vb_header [data-testid="stButton"] button p{color:#fff!important;font-weight:700}
         .st-key-vb_header [data-testid="stButton"] button{background:transparent!important;
           color:#fff!important;border:1.5px solid rgba(255,255,255,.7)!important;
           min-height:34px;font-weight:700}
@@ -135,7 +146,7 @@ if _is_an:
                 _html('<div style="font-size:22px;font-weight:800;color:#fff;'
                       'letter-spacing:.01em">VoiceBAUM</div>')
             with _hc2:
-                if st.button("管理", width="stretch", key="hdr_adm"):
+                if st.button("管理", key="hdr_adm"):
                     st.session_state["app_mode"] = "admin"
                     st.rerun()
 
