@@ -1970,3 +1970,14 @@ def test_short_period_shows_month_highlights_instead_of_nothing():
     assert "評価が最も高かった月" in html and "変化点としては判定していません" in html
     assert timeline.month_highlights([]) == []
     assert timeline.month_highlights([("2025-07", 3, .5, 0, .5, 4.0)])[0]["kind"] == "only"
+
+
+def test_icons_follow_the_words_in_the_title():
+    """トイレにベンチ、料金にフラスコが付いていた（2026-12-07）。"""
+    assert slides.icon_for("トイレ周りの\n清掃と設備改善") == "restroom"
+    assert slides.icon_for("料金体系の\n分かりやすい提示") == "yen"
+    assert slides.icon_for("予約・入場時の\n混雑緩和") == "clock"
+    assert slides.icon_for("涼しい室内空間の\n活用訴求") == "temp"
+    assert slides.icon_for("遊びと工作の\n魅力発信") == "camera"     # 発信＝SNS・写真
+    assert slides.icon_for("", fallback="flask") == "flask"
+    assert all(n in slides._ICONS for n, _ in slides._ICON_RULES)

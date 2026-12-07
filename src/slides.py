@@ -3764,6 +3764,58 @@ _ICONS = {
 }
 
 
+# 2026-12-07 に追加。7種類しか無く、生成AIがその中から選ぶので内容と合わない
+# （トイレにベンチ、料金にフラスコ）と指摘された。
+_ICONS.update({
+    "restroom": '<circle cx="7.5" cy="5" r="1.7"/><circle cx="16.5" cy="5" r="1.7"/><path d="M5.5 9h4l.5 6H9v5H6v-5H5zM14 9h5l1.5 7H18v4h-3v-4h-2.5z"/><path d="M12 3v18"/>',
+    "yen": '<circle cx="12" cy="12" r="9"/><path d="M8.5 7l3.5 5 3.5-5M12 12v6M9 13h6M9 15.5h6"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    "temp": '<path d="M10 4a2 2 0 0 1 4 0v9.5a4 4 0 1 1-4 0z"/><path d="M12 9v7"/><path d="M18 5h2M18 9h2"/>',
+    "camera": '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+    "sign": '<path d="M12 3v18M7 21h10"/><path d="M5 6h11l3 2.5L16 11H5zM19 13H8l-3 2.5L8 18h11z"/>',
+    "cup": '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3M11 3v3M14 3v3"/>',
+    "car": '<path d="M4 16v-4l2-5h12l2 5v4z"/><circle cx="8" cy="16" r="1.8"/><circle cx="16" cy="16" r="1.8"/><path d="M4 12h16"/>',
+    "layers": '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5M3 17l9 5 9-5"/>',
+    "staff": '<circle cx="12" cy="7" r="3.2"/><path d="M5 21c0-4 3-7 7-7s7 3 7 7"/><path d="M10 14l2 3 2-3"/>',
+    "sparkle": '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
+    "book": '<path d="M4 5c3-1 5-1 8 1v14c-3-2-5-2-8-1zM20 5c-3-1-5-1-8 1v14c3-2 5-2 8-1z"/>',
+    "access": '<circle cx="11" cy="4.5" r="1.7"/><path d="M11 7v6h5l2 5M11 10h5"/><path d="M8.5 11.5a5 5 0 1 0 6.5 6.5"/>',
+    "kids": '<circle cx="8" cy="6" r="2.2"/><circle cx="16.5" cy="9" r="1.7"/><path d="M4 20v-4.5A4 4 0 0 1 8 11.5a4 4 0 0 1 4 4V20M13.5 20v-3a3 3 0 0 1 6 0v3"/>',
+})
+
+# 見出し・本文の言葉 → アイコン。上から順に最初に当たったものを使う。
+#   生成AIの選んだアイコンより優先する（選択肢の中から無理に選ぶので外れる）。
+_ICON_RULES = (
+    ("restroom", ("トイレ", "化粧室", "お手洗い", "おむつ")),
+    ("yen", ("料金", "価格", "値段", "割引", "チケット", "決済", "入場料", "年パス", "会員")),
+    ("clock", ("混雑", "待ち", "行列", "予約", "整理券", "時間帯", "平日")),
+    ("temp", ("暑", "涼し", "寒", "冷房", "空調", "暖房", "猛暑")),
+    ("car", ("駐車", "アクセス", "交通", "駅から", "バス")),
+    ("access", ("バリアフリー", "車椅子", "ベビーカー", "段差")),
+    ("cup", ("カフェ", "飲食", "食事", "レストラン", "売店", "ショップ", "物販", "グッズ")),
+    ("camera", ("SNS", "写真", "映え", "発信", "撮影", "口コミ投稿")),
+    ("sign", ("案内", "サイン", "動線", "迷", "表示", "マップ", "導線")),
+    ("staff", ("スタッフ", "接客", "職員", "ガイド", "係員")),
+    ("kids", ("子ども", "子供", "親子", "幼児", "小学生", "キッズ", "ファミリー", "家族")),
+    ("layers", ("高低差", "立体", "空間", "レイアウト", "フロア", "構造")),
+    ("book", ("解説", "情報", "学び", "教育", "知識", "展示内容")),
+    ("shield", ("安全", "安心", "衛生", "清潔", "清掃", "信頼")),
+    ("sparkle", ("魅力", "体験", "イベント", "展示", "演出", "企画")),
+)
+
+
+def icon_for(*texts: str, fallback: str = "") -> str:
+    """見出し→本文の順に言葉を見て、合うアイコン名を返す。当たらなければ fallback。"""
+    for text in texts:
+        t = str(text or "")
+        if not t:
+            continue
+        for name, words in _ICON_RULES:
+            if any(w in t for w in words):
+                return name
+    return fallback if fallback in _ICONS else "sparkle"
+
+
 def _icon(name: str, size: float = 2.0, color: str = "") -> str:
     path = _ICONS.get(name, "")
     if not path:
@@ -3802,7 +3854,7 @@ def _discussion_v2(b: dict) -> str:
                 f'<span style="flex:none;width:2cqw;height:2cqw;border-radius:50%;'
                 f'background:{col};color:#fff;font-size:1.1cqw;font-weight:800;'
                 'display:flex;align-items:center;justify-content:center;">'
-                f'{i}</span>{_icon(c.get("icon", ""), 2.2, col)}</div>'
+                f'{i}</span>{_icon(icon_for(c.get("title"), c.get("seen"), c.get("proposal"), fallback=c.get("icon", "")), 2.2, col)}</div>'
                 f'<div style="margin:auto 0;font-size:1.22cqw;font-weight:800;'
                 f'line-height:1.4;white-space:nowrap;color:{T.NAVY};">'
                 + "<br>".join(escape(x) for x in str(c.get("title") or "").split("\n"))
@@ -3843,7 +3895,7 @@ def _discussion_band(c) -> str:
         'box-shadow:0 1px 3px rgba(20,30,40,.08);background:#fff;">'
         f'<div style="flex:none;width:21cqw;background:{T.NAVY};color:#fff;'
         'padding:.7cqw 1cqw;display:flex;align-items:center;gap:.9cqw;">'
-        f'{_icon(c.get("icon", ""), 2.2, "#fff")}'
+        f'{_icon(icon_for(c.get("title"), c.get("tag"), c.get("seen"), fallback=c.get("icon", "")), 2.2, "#fff")}'
         '<div style="display:flex;flex-direction:column;gap:.15cqw;">'
         f'<span style="font-size:.82cqw;font-weight:700;opacity:.85;">'
         f'{escape(str(c.get("tag") or ""))}</span>'
@@ -4456,7 +4508,7 @@ def _vision_v2(b: dict) -> str:
             f'<span style="width:2cqw;height:2cqw;border-radius:50%;background:{col};'
             'color:#fff;font-size:1.15cqw;font-weight:800;display:flex;'
             'align-items:center;justify-content:center;">'
-            f'{"ABC"[i]}</span>{_icon(pl.get("icon", ""), 2.1, col)}</div>'
+            f'{"ABC"[i]}</span>{_icon(icon_for(pl.get("name"), pl.get("title"), pl.get("seen"), fallback=pl.get("icon", "")), 2.1, col)}</div>'
             f'<div style="font-size:1.45cqw;font-weight:800;line-height:1.35;'
             f'color:{T.NAVY};">{name}</div></div>'
             f'<div style="{cell}font-size:1.12cqw;line-height:1.5;color:{T.INK};">'
@@ -4471,7 +4523,7 @@ def _vision_v2(b: dict) -> str:
         )
     base = "".join(
         '<div style="flex:1;display:flex;align-items:center;gap:.8cqw;min-width:0;">'
-        f'{_icon(x.get("icon", ""), 2.1, T.NAVY)}'
+        f'{_icon(icon_for(x.get("title"), x.get("name"), x.get("detail"), x.get("text"), fallback=x.get("icon", "")), 2.1, T.NAVY)}'
         '<div style="display:flex;flex-direction:column;">'
         f'<span style="font-size:1.2cqw;font-weight:800;color:{T.NAVY};">'
         f'{escape(str(x.get("title") or ""))}</span>'
