@@ -164,3 +164,66 @@ def test_no_hardcoded_model_endpoint_in_calls():
 def test_warnings_are_not_truncated():
     long = "和訳：API エラー (404): models/gemini-1.5-flash is not found for API version v1beta"
     assert long in components.loading_card_html(3, "x", warnings=[long])
+
+
+def test_translation_waits_and_retries_on_rate_limit(monkeypatch):
+    """無料枠の上限で "Please retry in 40s" が返り、202件が原文のまま残った。"""
+    import time
+
+    from src import translate
+    slept, calls = [], []
+
+    def fake(chunk, key):
+        calls.append(1)
+        if len(calls) < 3:
+            return {}, "API エラー (429): Please retry in 2.5s."
+        return {rid: "訳" for rid, _ in chunk}, ""
+
+    monkeypatch.setattr(translate, "_translate_batch", fake)
+    monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
+    got, err = translate._translate_with_retry([(1, "hi"), (2, "yo")], "k")
+    assert err == "" and got == {1: "訳", 2: "訳"}
+    assert slept == [3.5, 3.5]
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    from src import translate
+    calls = []
+    monkeypatch.setattr(translate, "_translate_batch",
+                        lambda c, k: (calls.append(1), ({}, "API エラー (404): not found"))[1])
+    assert translate._translate_with_retry([(1, "x")], "k")[1].startswith("API エラー (404)")
+    assert len(calls) == 1
+
+
+def test_translations_are_saved_in_few_statements():
+    import sqlite3
+
+    from src import db, translate
+    c = sqlite3.connect(":memory:")
+    db.init_db(c)
+    fid = c.execute("INSERT INTO facility(name) VALUES('A')").lastrowid
+    ids = [c.execute("INSERT INTO review(facility_id, review_id, text) VALUES(?,?,?)",
+                     (fid, str(i), "Great")).lastrowid for i in range(450)]
+    stmts = []
+    c.set_trace_callback(lambda s: stmts.append(s) if s.startswith("UPDATE") else None)
+    translate.save_translations(c, {i: f"訳{i}" for i in ids})
+    assert len(stmts) == 3                    # 200件ずつ。1件1文なら450文
+    assert c.execute("SELECT text_ja FROM review WHERE id=?", (ids[-1],)).fetchone()[0] == f"訳{ids[-1]}"
+
+
+def test_parallel_run_saves_every_chunk(monkeypatch):
+    import sqlite3
+
+    from src import db, translate
+    c = sqlite3.connect(":memory:", check_same_thread=False)
+    c.row_factory = sqlite3.Row
+    db.init_db(c)
+    fid = c.execute("INSERT INTO facility(name) VALUES('A')").lastrowid
+    for i in range(130):
+        c.execute("INSERT INTO review(facility_id, review_id, text) VALUES(?,?,?)",
+                  (fid, str(i), f"Great museum number {i}"))
+    monkeypatch.setattr(translate, "_translate_batch",
+                        lambda chunk, k: ({rid: f"訳:{t}" for rid, t in chunk}, ""))
+    res = translate.run(c, "k", facility_name="A")
+    assert (res.needed, res.translated, res.failed) == (130, 130, 0)
+    assert c.execute("SELECT COUNT(*) FROM review WHERE text_ja IS NULL").fetchone()[0] == 0

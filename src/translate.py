@@ -27,10 +27,19 @@
 """
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass
 
 # 1回のリクエストで訳す件数。多すぎると出力が途中で切れる。
-BATCH = 10
+# 1回の呼び出しで訳す件数。10 だと 1,900件で約190回になり、無料枠の
+# 「1分あたり約10回」に当たって待たされた（2026-12-07 に約10分）。
+BATCH = 40
+# 同時に送る呼び出しの数。有料枠なら速くなり、無料枠なら上限に当たった分が
+# 待ってやり直すだけ（_translate_with_retry）。
+WORKERS = 4
+# 上限（429）に当たったときのやり直し回数
+RETRIES = 4
 
 # 訳す対象の言語。'symbols'（「👍」など）と 'empty' は訳す中身が無い。
 TRANSLATABLE = ("foreign", "mixed")
@@ -190,19 +199,71 @@ def run(conn, api_key: str, *, facility_name=None,
     if not rows or not api_key:
         return res
 
-    for i in range(0, len(rows), batch):
-        chunk = rows[i:i + batch]
-        if progress_cb:
-            progress_cb(min(i + len(chunk), len(rows)), len(rows))
-        got, err = _translate_batch(chunk, api_key)
-        if err:
-            res.failed += len(chunk)
-            res.error = err
-            continue
-        for rid, ja in got.items():
-            conn.execute("UPDATE review SET text_ja = ? WHERE id = ?",
-                         (ja, rid))
-        res.translated += len(got)
-        res.failed += len(chunk) - len(got)
-        conn.commit()
+    from concurrent.futures import ThreadPoolExecutor, as_completed  # noqa: PLC0415
+
+    chunks = [rows[i:i + batch] for i in range(0, len(rows), batch)]
+    done = 0
+    if progress_cb:
+        progress_cb(0, len(rows))
+    # 通信だけを並べる。DB への書き込みはこのスレッドでまとめて行う
+    # （Turso の接続をスレッド間で共有しない）。
+    with ThreadPoolExecutor(max_workers=max(1, min(WORKERS, len(chunks)))) as ex:
+        futs = {ex.submit(_translate_with_retry, c, api_key): c for c in chunks}
+        for fut in as_completed(futs):
+            chunk = futs[fut]
+            try:
+                got, err = fut.result()
+            except Exception as e:      # 通信以外の想定外
+                got, err = {}, str(e)
+            if err:
+                res.failed += len(chunk)
+                res.error = err
+            else:
+                save_translations(conn, got)
+                res.translated += len(got)
+                res.failed += len(chunk) - len(got)
+            done += len(chunk)
+            if progress_cb:
+                progress_cb(done, len(rows))
     return res
+
+
+_RETRY_IN = re.compile(r"retry in ([0-9.]+)\s*s", re.I)
+
+
+def _translate_with_retry(chunk: list, api_key: str) -> tuple[dict, str]:
+    """上限（429・RESOURCE_EXHAUSTED・"Please retry in 40s"）なら言われた秒数
+    待ってやり直す。以前は即失敗扱いで、202件が原文のまま残った。"""
+    import time  # noqa: PLC0415
+
+    err = ""
+    for attempt in range(RETRIES + 1):
+        got, err = _translate_batch(chunk, api_key)
+        if not err:
+            return got, ""
+        low = err.lower()
+        if not ("429" in err or "retry in" in low or "exhausted" in low or "quota" in low):
+            return got, err             # 上限以外のエラーは待っても直らない
+        if attempt == RETRIES:
+            break
+        m = _RETRY_IN.search(err)
+        time.sleep(min(float(m.group(1)) + 1 if m else 15.0 * (attempt + 1), 65.0))
+    return {}, err
+
+
+def save_translations(conn, got: dict, chunk_size: int = 200) -> None:
+    """訳をまとめて書く。1件1文だと Turso では件数ぶん往復する
+    （1,900件で数分）。CASE で chunk_size 件ずつ1文にする。"""
+    items = list(got.items())
+    for i in range(0, len(items), chunk_size):
+        part = items[i:i + chunk_size]
+        case = " ".join("WHEN ? THEN ?" for _ in part)
+        args: list = []
+        for rid, ja in part:
+            args += [rid, ja]
+        args += [rid for rid, _ in part]
+        conn.execute(
+            f"UPDATE review SET text_ja = CASE id {case} END "
+            f"WHERE id IN ({','.join('?' * len(part))})", tuple(args))
+    if items:
+        conn.commit()

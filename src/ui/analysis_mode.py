@@ -1150,6 +1150,10 @@ def _warn(prog: dict, what: str, err=None) -> None:
         e = str(err).strip().splitlines()
         msg += f"：{(e[-1] if e else type(err).__name__)[:400]}"
     prog.setdefault("warnings", []).append(msg)
+    # どの工程で起きたか（工程の一覧の横に件数を出す）
+    st_i = int(prog.get("step", 0) or 0)
+    prog.setdefault("warn_steps", {})
+    prog["warn_steps"][st_i] = prog["warn_steps"].get(st_i, 0) + 1
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -1307,7 +1311,13 @@ def _analysis_worker(prog: dict) -> None:
                 )
             else:
                 prog["detail"] = f"「{tgt}」の本文 {n_wt:,} 件からキーワードを抽出中"
-                _profile = text_analysis.build_profile(tconn, tgt, top_n=20)
+                def _tp_cb(k, n, name, n_txt):
+                    prog["detail"] = (f"特徴キーワードの比較用に全 {n} 施設の口コミを解析中"
+                                      f"（{k}/{n} 施設：{name} {n_txt:,} 件）"
+                                      "・解析結果は保存されるので2回目からは速くなります")
+                    prog["frac"] = 0.05 + 0.45 * k / max(n, 1)
+                _profile = text_analysis.build_profile(tconn, tgt, top_n=20,
+                                                       progress_cb=_tp_cb)
                 if _tgt_fid and not _profile.empty:
                     try:
                         db.set_text_profile_cache(
@@ -1796,6 +1806,8 @@ def render():
                         server_secs=(time.time() - _started) if _started else None,
                         log=_p.get("timings"), phase=_p.get("phase"),
                         warnings=_p.get("warnings"),
+                        warn_steps=_p.get("warn_steps"),
+                        watch=True,     # 1秒ごとに描き直すのはここだけ
                     ))
 
             _progress_ui()

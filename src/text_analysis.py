@@ -269,10 +269,17 @@ def _tfidf_df(
     all_reviews: dict[str, list[str]],
     target_name: str,
     top_n: int,
+    progress_cb=None,
 ) -> pd.DataFrame:
     # Build one tokenized document per facility
+    #   全施設ぶんを形態素解析する。解析結果は token_cache に残るので遅いのは
+    #   初回（と和訳で本文が変わった口コミ）だけだが、その初回に進捗が出ず
+    #   「テキストプロファイル」で数分止まって見えた（2026-12-07）。
     docs: dict[str, str] = {}
-    for name, texts in all_reviews.items():
+    n_fac = len(all_reviews)
+    for k, (name, texts) in enumerate(all_reviews.items(), 1):
+        if progress_cb:
+            progress_cb(k, n_fac, name, len(texts))
         tokens: list[str] = []
         for t in texts:
             tokens.extend(tokenize(t))
@@ -342,6 +349,7 @@ def build_profile(
     conn: sqlite3.Connection,
     facility_name: str,
     top_n: int = 20,
+    progress_cb=None,
 ) -> TextProfile:
     reviews = _fetch_reviews(conn, facility_name)
     if not reviews:
@@ -362,7 +370,7 @@ def build_profile(
     return TextProfile(
         facility_name=facility_name,
         n_reviews=len(reviews),
-        tfidf_keywords=_tfidf_df(all_reviews, facility_name, top_n),
+        tfidf_keywords=_tfidf_df(all_reviews, facility_name, top_n, progress_cb),
         bigrams=_ngram_df(reviews, n=2, top_k=top_n),
         trigrams=_ngram_df(reviews, n=3, top_k=top_n),
         high_rated=high,

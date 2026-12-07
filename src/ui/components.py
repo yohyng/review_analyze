@@ -1,6 +1,8 @@
 """Presentational helpers (HTML builders + small widgets) for the VoiceBAUM UI."""
 from __future__ import annotations
 
+import time
+
 import re
 from html import escape
 
@@ -119,6 +121,9 @@ _ANIM_CSS = """
 _LOAD_ACCENT = "#E8386A"
 _LOAD_SOFT = "#FDE7EE"
 
+# 再描画（1秒ごと）がこれだけ来なければ「接続が切れた」を出す（秒）
+STALE_SECS = 20
+
 # 同じ工程にこれ以上いたら「止まっているかも」を出す（秒）。
 # 生成AIの1回の呼び出しは最大60秒で切れる（src/llm.py の timeout）。
 STALL_SECS = 90
@@ -129,7 +134,8 @@ def loading_card_html(current: int, detail: str = "",
                       frac: float = 0.0, counter: str = "",
                       log: list | None = None, phase: str | None = None,
                       warnings: list | None = None,
-                      stall_secs: float = STALL_SECS) -> str:
+                      stall_secs: float = STALL_SECS, watch: bool = False,
+                      warn_steps: dict | None = None) -> str:
     """Full-screen loading overlay — step list with per-step detail text.
 
     `current` = index of the step currently running (0-based).
@@ -206,9 +212,13 @@ def loading_card_html(current: int, detail: str = "",
                 f'<div style="font-size:13.5px;color:#B0B4BC;">{escape(label)}</div>'
             )
 
+        n_w = int((warn_steps or {}).get(i, 0))
+        badge = (f'<span style="flex:none;font-size:11px;font-weight:700;color:#8A1F1F;'
+                 f'background:#FDEEEE;border:1px solid #E7A3A3;border-radius:999px;'
+                 f'padding:1px 8px;margin-top:2px;">⚠ {n_w}件</span>' if n_w else "")
         rows.append(
             '<div style="display:flex;align-items:flex-start;gap:12px;padding:7px 0;">'
-            f'{icon}<div style="flex:1;min-width:0;">{row_body}</div></div>'
+            f'{icon}<div style="flex:1;min-width:0;">{row_body}</div>{badge}</div>'
         )
 
     progress = (
@@ -258,8 +268,27 @@ def loading_card_html(current: int, detail: str = "",
             'line-height:1.6;"><b>うまくいかなかった処理（分析は続けています）</b>'
             + f"（{len(warnings)} 件）"
             # 全文を折り返して出す（切ると肝心の理由が「mo…」で消える）
+            # 全件出す（多いときは枠の中でスクロール）
+            + "<div style='max-height:160px;overflow-y:auto;margin-top:4px'>"
             + "".join(f"<div style='word-break:break-all'>・{escape(str(w))}</div>"
-                      for w in warnings[-3:]) + '</div>')
+                      for w in warnings) + '</div></div>')
+    # サーバが落ちた・接続が切れたときの見張り（ブラウザ側だけで動く）。
+    #   1秒ごとの再描画のたびに animation-name を a/b と入れ替えるので、
+    #   アニメーションは毎回最初からやり直しになり、表示されない。再描画が
+    #   STALE_SECS 来なくなったときだけ最後まで進んで見える。
+    #   分析中は Streamlit の「接続中」表示を隠しているので、これが無いと
+    #   サーバが落ちても数字が止まるだけで何も出なかった（2026-12-07）。
+    flip = "a" if int(time.time()) % 2 == 0 else "b"
+    stale_html = "" if not watch else (
+        f'<div class="vb-stale" style="animation:vb-stale-{flip} {STALE_SECS}s steps(1,end) forwards;'
+        'margin-top:10px;padding:10px 12px;border-radius:10px;background:#FDEEEE;'
+        'border:1px solid #E7A3A3;font-size:12.5px;color:#8A1F1F;line-height:1.6;">'
+        f'<b>サーバからの更新が {STALE_SECS} 秒以上止まっています。</b><br>'
+        'サーバが再起動したか、接続が切れた可能性があります。ページを再読み込みして、'
+        'もう一度分析してください（進んだぶんの計算は残っています）。</div>'
+        '<style>@keyframes vb-stale-a{0%{opacity:0;max-height:0;padding:0;border-width:0;margin:0}'
+        '100%{opacity:1}}@keyframes vb-stale-b{0%{opacity:0;max-height:0;padding:0;border-width:0;margin:0}'
+        '100%{opacity:1}}.vb-stale{overflow:hidden}</style>')
     return (
         '<div style="position:fixed;inset:0;z-index:2147483000;background:#F4F5F8;'
         "font-family:'Noto Sans JP',sans-serif;"
@@ -275,7 +304,7 @@ def loading_card_html(current: int, detail: str = "",
         f'<div class="vb-load-sub">{escape(subtitle)}</div>'
         + progress
         + "".join(rows)
-        + stall_html + warn_html + log_html
+        + stale_html + stall_html + warn_html + log_html
         + "</div></div>"
     )
 
