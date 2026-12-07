@@ -1947,3 +1947,10 @@ def test_competitor_mode_peer_panel_says_they_were_chosen(tmp_path):
     html = slides.slide1_facility_info(b)
     assert "同カテゴリの類似施設" not in html
     assert "比較対象施設（指定した" in html
+
+
+def test_compact_name_keeps_the_meaningful_part():
+    """長い正式名で見出しが4〜5行になり、ヒートマップの行が潰れていた（2026-12-07）。"""
+    assert slides.compact_name("掛川市屋内遊び場「mirocco（みろっこ）」") == "mirocco"
+    assert slides.compact_name("魔法の文学館（江戸川区角野栄子児童文学館）") == "魔法の文学館"
+    assert slides.compact_name("白い恋人パーク") == "白い恋人パーク"

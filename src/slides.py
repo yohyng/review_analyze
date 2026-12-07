@@ -1903,6 +1903,23 @@ def short_name(name: str, limit: int = MAX_COL_NAME) -> str:
     return nm if len(nm) <= limit else nm[: limit - 1] + "…"
 
 
+def compact_name(name: str) -> str:
+    """表の見出し用に施設名を短くする（省略記号ではなく、意味のある部分を残す）。
+
+    「掛川市屋内遊び場「mirocco（みろっこ）」」→「mirocco」、
+    「魔法の文学館（江戸川区角野栄子児童文学館）」→「魔法の文学館」。
+    長い正式名で見出しが4〜5行になり、ヒートマップの行が潰れて数字が
+    重なっていた（2026-12-07）。
+    """
+    import re as _re
+    nm = " ".join(str(name or "").split())
+    m = _re.search(r"[「『]([^」』]+)[」』]", nm)
+    if m:
+        nm = m.group(1)
+    short = _re.sub(r"[（(][^）)]*[）)]", "", nm).strip()
+    return short or nm
+
+
 def compare_columns(b: dict) -> list[tuple[str, str, dict, str]]:
     """(表示名, 施設名, スコア, 色) の列。自施設 → 競合各館 → 同業平均。
 
@@ -2013,11 +2030,15 @@ def _compare_heatmap(b: dict, topics: list[str]) -> str:
             # **省略しない。** 「名古屋市科学館／名古屋市美術館／名古屋港水族館」の
             # ように頭が同じ名前が並ぶので、1行に詰めると全部「名古屋…」になる。
             # 列幅に収まらないぶんは2行に折る。
+            # 見出しは2行まで（compact_name で短くし、それでも長ければ2行で切る）。
+            # 行数が増えると表の高さが固定なぶん各行が潰れ、数字が重なる。
             '<div style="flex:1;min-width:0;padding:.4cqw .15cqw;'
             'text-align:center;white-space:normal;line-height:1.2;'
+            'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;'
+            'overflow:hidden;max-height:2.6em;'
             f'font-size:.92cqw;'
-            f'color:{T.ACCENT if i == 0 else T.INK_SUB};">'
-            f'{escape(nm)}</div>'
+            f'color:{T.ACCENT if i == 0 else T.INK_SUB};" title="{escape(nm)}">'
+            f'{escape(compact_name(nm))}</div>'
             for i, (lb, nm, _s, _col) in enumerate(cols)
         )
         + '</div>'
@@ -2159,7 +2180,7 @@ def _compare_bottom(b: dict, win, lose) -> str:
                         head_size=1.25, pad=".55cqw 1.2cqw")
                 + '</div>')
     return ('<div style="height:9.4cqw;flex:none;display:flex;gap:1.2cqw;">'
-            + panel("自施設だけの強み", _diff_grid(win, T.ACCENT, 6),
+            + panel("自施設だけの強み", _diff_grid(win, T.ACCENT, 4),
                     head_size=1.25, pad=".6cqw 1.2cqw")
             + panel("競合に負けている項目", _diff_grid(lose, T.BLUE, 4),
                     head_size=1.25, pad=".6cqw 1.2cqw")
@@ -2195,7 +2216,7 @@ def _position_range_chart(b: dict, topics: list[str]) -> str:
     # 丸めると 2.0〜3.5 のように空白が大きくなり、点が片側に寄る。
     # 目盛りは範囲内にある 0.5 刻みの値だけを打つ（2.5 / 3.0 / 3.5）。
     import math
-    pad = max((hi - lo) * 0.05, 0.03)
+    pad = max((hi - lo) * 0.08, 0.04)
     a_lo, a_hi = lo - pad, hi + pad
     if a_hi - a_lo < 0.5:
         mid = (a_lo + a_hi) / 2
@@ -2213,7 +2234,8 @@ def _position_range_chart(b: dict, topics: list[str]) -> str:
             f'<div style="position:absolute;left:0;right:0;top:{top:.2f}%;'
             'transform:translateY(-50%);display:flex;align-items:center;">'
             f'<div style="flex:none;width:9.2cqw;padding-right:.6cqw;text-align:right;'
-            f'font-size:.74cqw;color:{T.INK_SUB};white-space:nowrap;">'
+            f'font-size:.74cqw;color:{T.INK_SUB};white-space:nowrap;'
+            'overflow:hidden;text-overflow:ellipsis;">'
             f'{topic_tooltip(t, place="right", b=b)}</div>'
             '<div style="flex:1;position:relative;height:1cqw;">'
             f'<div style="position:absolute;top:50%;left:{x(mn):.2f}%;'
@@ -2228,14 +2250,17 @@ def _position_range_chart(b: dict, topics: list[str]) -> str:
         )
     grid = ""
     ticks = ""
-    v = math.ceil(a_lo * 2) / 2
+    # 目盛りの刻みは幅に合わせる。0.5 刻み固定だと、2.4〜3.3 のような狭い幅で
+    # 目盛りが1〜2本しか立たず、端の点（外れ値）が目盛りの外に浮いて見えた。
+    step = 0.1 if span <= 0.8 else (0.25 if span <= 1.6 else 0.5)
+    v = math.ceil(a_lo / step - 1e-9) * step
     while v <= a_hi + 1e-9:
         grid += (f'<div style="position:absolute;top:0;bottom:0;left:{x(v):.2f}%;'
                  f'width:1px;background:{T.LINE};"></div>')
         ticks += (f'<div style="position:absolute;left:{x(v):.2f}%;'
                   'transform:translateX(-50%);font-size:.74cqw;'
-                  f'color:{T.INK_MUTE};">{v:.1f}</div>')
-        v += 0.5
+                  f'color:{T.INK_MUTE};">{(f"{v:.2f}" if step == 0.25 else f"{v:.1f}")}</div>')
+        v = round(v + step, 4)
     legend = (
         f'<div style="flex:none;display:flex;gap:1.2cqw;align-items:center;'
         f'font-size:.74cqw;color:{T.INK_SUB};margin-top:.5cqw;">'
