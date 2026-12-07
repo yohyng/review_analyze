@@ -54,3 +54,64 @@ def test_v5_avg_score_slide_accepts_kpi_objects(monkeypatch):
     ctx = SimpleNamespace(topic_score=ts)
     monkeypatch.setattr(report_v5, "_fit_rows", lambda rows, c, k: rows)
     report_v5._s07_avg_score(Presentation(), ctx)
+
+
+def test_steps_match_the_actual_pipeline():
+    """2026-12-07：旧画面時代の6工程（「収集中」と出るのに取得しない・和訳が
+    無い・生成AIが最後の1工程に詰まっている）を実際の順の5工程にした。"""
+    labels = [l for l, _ in components.LOADING_STEPS]
+    assert labels == ["口コミを読み込み", "言語判定・和訳", "スコアを計算",
+                      "文章を作成（生成AI）", "レポートを組み立て"]
+    assert not any("収集" in l for l in labels)
+
+
+def test_bar_advances_inside_a_step_and_shows_the_ai_counter():
+    h0 = components.loading_card_html(3, "x")
+    h1 = components.loading_card_html(3, "x", frac=0.5, counter="生成AI 6/12")
+    assert ">60%<" in h0 and ">70%<" in h1 and "生成AI 6/12" in h1
+
+
+def test_mark_counts_ai_calls():
+    p = {"ai_total": 4}
+    for ph in ("スライド生成", "生成AI：A", "生成AI：B"):
+        am._mark(p, ph)
+    assert p["ai_done"] == 2 and p["frac"] == 0.25
+
+
+def test_language_marking_is_scoped_and_batched():
+    """本番で「言語判定・和訳」が数十分止まって見えた（2026-12-07）。
+    全施設・1件1文だったのを、対象施設だけ・同じ言語をまとめて1文にした。"""
+    import sqlite3
+
+    from src import db, translate
+
+    c = sqlite3.connect(":memory:")
+    c.row_factory = sqlite3.Row
+    db.init_db(c)
+    ids = {}
+    for name in ("対象", "比較", "無関係"):
+        ids[name] = c.execute("INSERT INTO facility(name) VALUES(?)", (name,)).lastrowid
+        for i in range(500):
+            c.execute("INSERT INTO review(facility_id, review_id, text) VALUES(?,?,?)",
+                      (ids[name], f"{name}{i}", "とても楽しかった" if i % 2 else "Great museum"))
+
+    class Counting:
+        def __init__(self, conn):
+            self.conn, self.updates = conn, 0
+
+        def execute(self, sql, args=()):
+            if sql.lstrip().upper().startswith("UPDATE"):
+                self.updates += 1
+            return self.conn.execute(sql, args)
+
+        def commit(self):
+            self.conn.commit()
+
+    cc = Counting(c)
+    seen = []
+    n = translate.mark_languages(cc, ["対象", "比較"], progress_cb=lambda i, t: seen.append(i))
+    assert n == 1000
+    assert cc.updates <= 6                    # 1000件を1件1文なら1000文
+    assert seen and seen[-1] == 1000
+    left = c.execute("SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
+    assert left == 500                        # 無関係な施設には触らない

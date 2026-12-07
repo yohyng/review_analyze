@@ -83,7 +83,8 @@ def test_worker_runs_end_to_end(db_path):
 
     assert prog["error"] is None, prog["error"]
     assert prog["done"] is True
-    assert prog["step"] == 6
+    from src.ui import components as _c
+    assert prog["step"] == len(_c.LOADING_STEPS)      # 完了＝全工程を過ぎた位置
 
     out = prog["result"]
     # メインスレッドが session_state へ流し込むキーが揃っていること
@@ -474,11 +475,11 @@ def test_worker_marks_every_step(db_path):
 def test_loading_card_shows_server_side_elapsed():
     from src.ui import components
 
-    html = components.loading_card_html(5, "生成中", server_secs=847)
+    html = components.loading_card_html(4, "生成中", server_secs=847)
     assert "847 秒経過" in html
     # サーバ側の値を出すときは、CSSだけで進む偽の経過秒は出さない
     assert 'class="vb-timer"' not in html
-    assert 'class="vb-timer"' in components.loading_card_html(5, "生成中")
+    assert 'class="vb-timer"' in components.loading_card_html(4, "生成中")
 
 
 # --------------------------------------------------------------------------- #

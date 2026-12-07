@@ -31,13 +31,16 @@ def facility_card(name: str) -> None:
         st.caption(f"口コミ期間: {stats['date_oldest']} 〜 {stats['date_newest']}")
 
 
+# 分析の工程（2026-12-07 に実際の処理の順に合わせて作り直した）。
+#   以前の6つは旧画面時代の並びのままで、「収集中」と出るのに取得はせず、
+#   和訳は工程に無く、時間の大半を占める生成AIが最後の1ステップ（83%）に
+#   まとめて入っていた。止まって見える一因。
 LOADING_STEPS = [
-    ("口コミデータを収集中",      "DBから全口コミを読み込んでいます"),
-    ("評価スコアを集計中",        "評点・ポジ率などの基本指標を計算しています"),
-    ("ポジ／ネガの感情を分析中",   "22観点の感情・トピック統合スコアを解析中です"),
-    ("トピックを分類中（TF-IDF）", "施設を特徴づけるキーワードを抽出しています"),
-    ("競合と比較中",              "比較施設とのスコア差分を計算しています"),
-    ("レポートを生成中",          "PowerPoint ファイルをビルドしています"),
+    ("口コミを読み込み",          "DBから対象施設と比較施設の口コミを読み込んでいます"),
+    ("言語判定・和訳",            "日本語以外の口コミを見つけて和訳しています"),
+    ("スコアを計算",              "観点ごとの感情スコアと特徴キーワードを計算しています"),
+    ("文章を作成（生成AI）",      "強み・弱み、ページごとの要点などを生成AIに書かせています"),
+    ("レポートを組み立て",        "スライドとPowerPointを仕上げています"),
 ]
 
 _STEP_SUBTITLES = [s[0] for s in LOADING_STEPS]
@@ -112,6 +115,10 @@ _ANIM_CSS = """
 """
 
 
+# 施設選択画面（setup_screen）と同じピンク。旧画面の紫（ACCENT）から揃えた。
+_LOAD_ACCENT = "#E8386A"
+_LOAD_SOFT = "#FDE7EE"
+
 # 同じ工程にこれ以上いたら「止まっているかも」を出す（秒）。
 # 生成AIの1回の呼び出しは最大60秒で切れる（src/llm.py の timeout）。
 STALL_SECS = 90
@@ -119,6 +126,7 @@ STALL_SECS = 90
 
 def loading_card_html(current: int, detail: str = "",
                       server_secs: float | None = None,
+                      frac: float = 0.0, counter: str = "",
                       log: list | None = None, phase: str | None = None,
                       warnings: list | None = None,
                       stall_secs: float = STALL_SECS) -> str:
@@ -142,18 +150,21 @@ def loading_card_html(current: int, detail: str = "",
     """
     total = len(LOADING_STEPS)
     done = min(current, total)
-    pct = round(100 * done / total)
+    # バーは工程の中の進み具合（frac）も足す。工程の数だけで出すと、
+    # 生成AIを十数回呼ぶ間ずっと同じ%で止まって見える。
+    frac = max(0.0, min(float(frac or 0), 0.99)) if current < total else 0.0
+    pct = round(100 * (done + frac) / total)
     all_done = current >= total
 
     subtitle = "完了しました ✓" if all_done else _STEP_SUBTITLES[min(current, total - 1)]
-    anim_css = _ANIM_CSS.replace("VAR_ACCENT", ACCENT)
+    anim_css = _ANIM_CSS.replace("VAR_ACCENT", _LOAD_ACCENT)
 
     rows = []
     for i, (label, hint) in enumerate(LOADING_STEPS):
         if i < current:
             icon = (
                 f'<div style="flex:none;width:22px;height:22px;border-radius:50%;'
-                f'background:{ACCENT};display:flex;align-items:center;justify-content:center;'
+                f'background:{_LOAD_ACCENT};display:flex;align-items:center;justify-content:center;'
                 'color:#fff;font-size:12px;font-weight:800;">✓</div>'
             )
             row_body = (
@@ -162,9 +173,9 @@ def loading_card_html(current: int, detail: str = "",
         elif i == current:
             icon = (
                 f'<div style="flex:none;width:22px;height:22px;border-radius:50%;'
-                f'border:2.5px solid {ACCENT};background:{ACCENT_SOFT};'
+                f'border:2.5px solid {_LOAD_ACCENT};background:{_LOAD_SOFT};'
                 'display:flex;align-items:center;justify-content:center;">'
-                f'<div style="width:9px;height:9px;border-radius:50%;background:{ACCENT};'
+                f'<div style="width:9px;height:9px;border-radius:50%;background:{_LOAD_ACCENT};'
                 'animation:vb-pulse 1.1s ease-in-out infinite;"></div></div>'
             )
             active_detail = detail or hint
@@ -172,9 +183,11 @@ def loading_card_html(current: int, detail: str = "",
             row_body = (
                 # ステップ名 + 動くドット
                 f'<div style="font-size:13.5px;font-weight:800;color:#16202B;">'
-                f'{escape(label)}<span style="letter-spacing:1px;color:{ACCENT};">{dots}</span></div>'
+                f'{escape(label)}<span style="letter-spacing:1px;color:{_LOAD_ACCENT};">{dots}</span>'
+                + (f'<span style="margin-left:8px;font-size:12px;color:{_LOAD_ACCENT};">{escape(counter)}</span>'
+                   if counter else "") + '</div>'
                 # 詳細テキスト（数字アニメ付き）
-                f'<div style="font-size:11.5px;color:{ACCENT};margin-top:3px;line-height:1.55;">'
+                f'<div style="font-size:11.5px;color:{_LOAD_ACCENT};margin-top:3px;line-height:1.55;">'
                 f'▷ {_detail_with_animated_numbers(active_detail)}</div>'
                 # スイープバー
                 '<div class="vb-sweep"></div>'
@@ -203,9 +216,9 @@ def loading_card_html(current: int, detail: str = "",
         '<div style="display:flex;justify-content:space-between;align-items:baseline;'
         'font-size:12.5px;font-weight:700;color:#5B6672;margin-bottom:8px;">'
         f'<span>{done} / {total} ステップ完了</span>'
-        f'<span style="font-size:18px;font-weight:800;color:{ACCENT};">{pct}%</span></div>'
+        f'<span style="font-size:18px;font-weight:800;color:{_LOAD_ACCENT};">{pct}%</span></div>'
         '<div style="height:9px;background:#F1F0EA;border-radius:99px;overflow:hidden;">'
-        f'<div style="height:100%;width:{pct}%;background:{ACCENT};border-radius:99px;'
+        f'<div style="height:100%;width:{pct}%;background:{_LOAD_ACCENT};border-radius:99px;'
         'transition:width .4s ease;"></div></div></div>'
     )
     # 工程ごとの記録（終わったもの＋いまのもの）。ステップ6つだけだと
@@ -219,7 +232,7 @@ def loading_card_html(current: int, detail: str = "",
         cur = f"{server_secs:,.0f} 秒" if server_secs is not None else ""
         log_rows.append(
             '<div style="display:flex;justify-content:space-between;gap:12px;'
-            f'color:{ACCENT};font-weight:700;">'
+            f'color:{_LOAD_ACCENT};font-weight:700;">'
             f'<span>▶ {escape(str(phase))}</span><span>{cur}</span></div>')
     log_html = ""
     if log_rows:
@@ -247,13 +260,17 @@ def loading_card_html(current: int, detail: str = "",
             + "".join(f"<div style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>"
                       f"・{escape(str(w))}</div>" for w in warnings[-3:]) + '</div>')
     return (
-        '<div style="position:fixed;inset:0;z-index:2147483000;background:#F7F7F4;'
+        '<div style="position:fixed;inset:0;z-index:2147483000;background:#F4F5F8;'
+        "font-family:'Noto Sans JP',sans-serif;"
         'display:flex;align-items:center;justify-content:center;padding:20px;">'
         f'{anim_css}'
+        "<style>@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:"
+        "wght@400;500;700;800&display=swap');"
+        ".vb-load-card,.vb-load-card *{font-family:'Noto Sans JP',sans-serif!important}</style>"
         # 中止ボタン（画面下に固定）と重ならないよう、カードは下を空けて中でスクロール
         '<div class="vb-load-card" style="margin:0 0 90px;max-height:calc(100vh - 130px);'
         'overflow-y:auto;">'
-        '<div class="vb-load-title">口コミを解析しています…</div>'
+        '<div class="vb-load-title">レポートを作っています…</div>'
         f'<div class="vb-load-sub">{escape(subtitle)}</div>'
         + progress
         + "".join(rows)

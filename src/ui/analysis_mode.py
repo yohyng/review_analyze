@@ -1130,6 +1130,12 @@ def _mark(prog: dict, phase: str | None) -> None:
         prog.setdefault("timings", []).append((prev, round(now - started, 1)))
     prog["phase"] = phase
     prog["phase_started"] = now
+    # 生成AIの呼び出しを数える（カードの「7/12」とバーの進み具合に使う）
+    if phase and phase.startswith("生成AI："):
+        prog["ai_done"] = int(prog.get("ai_done", 0)) + 1
+        n = max(int(prog.get("ai_total") or 0), prog["ai_done"])
+        prog["ai_total"] = n
+        prog["frac"] = (prog["ai_done"] - 1) / n
 
 
 def _warn(prog: dict, what: str, err=None) -> None:
@@ -1241,12 +1247,17 @@ def _analysis_worker(prog: dict) -> None:
             from src import translate as _tr  # noqa: PLC0415
 
             _mark(prog, "口コミの言語判定・和訳")
+            prog["step"], prog["frac"] = 1, 0.0
             # 対象施設だけでなく比較施設も訳す（比較の土俵を揃える）。
             _tr_names = [tgt] + list(prog.get("_peers_for_bundle") or [])
             _trres = _tr.run(
                 tconn, akey or "", facility_name=_tr_names,
+                mark_cb=lambda i, n: prog.update(
+                    detail=f"口コミの言語を判定中（{i:,}/{n:,} 件）",
+                    frac=0.3 * (i / n if n else 0.0)),
                 progress_cb=lambda i, n: prog.update(
-                    detail=f"日本語以外の口コミを和訳中（{i}/{n}）"))
+                    detail=f"日本語以外の口コミを和訳中（{i}/{n}）",
+                    frac=0.3 + 0.7 * (i / n if n else 0.0)))
             if _trres.translated:
                 prog["detail"] = f"{_trres.translated} 件を和訳しました"
             ss_out["an_translate"] = {
@@ -1259,7 +1270,7 @@ def _analysis_worker(prog: dict) -> None:
 
         # ③-a  テキストプロファイル（session_state → DBキャッシュ → build_profile）
         _mark(prog, "テキストプロファイル")
-        prog["step"] = 2
+        prog["step"], prog["frac"] = 2, 0.0
         _profile = prog["_cached_profile"]
         if not _profile:
             _tgt_fid_row = tconn.execute(
@@ -1369,6 +1380,7 @@ def _analysis_worker(prog: dict) -> None:
                     )
                 else:
                     prog["detail"] = f"感情スコア {i + 1}/{total_fac} 施設: {fname}"
+                    prog["frac"] = 0.1 + 0.8 * (i + 1) / max(total_fac, 1)
                     # 本文は上でまとめて読んである（施設ごとに引き直さない）
                     _txts = texts_by_fac.get(fname)
                     result = (
@@ -1418,7 +1430,7 @@ def _analysis_worker(prog: dict) -> None:
 
         # ④  TF-IDF トピック抽出
         _mark(prog, "TF-IDF")
-        prog["step"]   = 3
+        prog["step"], prog["frac"] = 2, 0.9
         n_sent = _ts_result.n_sentences
         prog["detail"] = f"本文 {n_wt:,} 件・{n_sent:,} 文から特徴キーワードをTF-IDFで抽出中"
         _topic_list = topics.extract_topics(revs, n_topics=5)
@@ -1429,7 +1441,11 @@ def _analysis_worker(prog: dict) -> None:
         _sel_peers = prog.get("_peers_for_bundle")
         n_peers = len(_sel_peers) if _sel_peers else total_fac - 1
         _mark(prog, "競合比較・LLM")
-        prog["step"]   = 4
+        prog["step"], prog["frac"] = 3, 0.0
+        # 生成AIを呼ぶ回数の見込み：強み弱み・変化点・代表口コミ・企画仮説＋ページ要約
+        if akey:
+            from src import slide_summary as _ss0   # noqa: PLC0415
+            prog["ai_total"] = 4 + len(_ss0.DECK_SLIDES)
         prog["detail"] = f"比較対象 {n_peers} 施設との 22 観点スコア差分を計算中"
         _insights = None
         if akey and not _profile.empty:
@@ -1506,7 +1522,6 @@ def _analysis_worker(prog: dict) -> None:
         #    ここは以前ひとかたまりで、詳細テキストが変わらないまま数分黙る
         #    ことがあった（どこで待っているのか外から分からない）。
         #    PPTX / スライド / 書き戻し の3つに割って、それぞれ経過を出す。
-        prog["step"]   = 5
         _mark(prog, "スライド生成")
         prog["detail"] = f"「{tgt}」の分析レポート（PowerPoint）を生成中"
         _tmp = Path(tempfile.mkdtemp()) / f"VoiceBAUM_{tgt}.pptx"
@@ -1564,6 +1579,7 @@ def _analysis_worker(prog: dict) -> None:
             # 状態で読んでいるので、ここで入れ直さないと全部捨てられる。
             _bundle["slide_summaries"] = preview._slide_summaries(tconn, tgt)
 
+        prog["step"], prog["frac"] = 4, 0.0
         # ── 18枚固定版（原典 ppt-spec-v5）も併せて出す ──────────────── #
         #    追加の LLM 呼び出しは無い。ここまでで計算済みのものを詰め直すだけ。
         #    既存の可変長レポートは残し、選べるようにする。
@@ -1616,7 +1632,7 @@ def _analysis_worker(prog: dict) -> None:
 
         ss_out["an_warnings"] = list(prog.get("warnings") or [])
         _mark(prog, None)
-        prog["step"]   = 6
+        prog["step"]   = 5
         prog["detail"] = "完了しました"
         prog["result"] = ss_out
         prog["done"]   = True   # ← result を入れてから最後に立てる
@@ -1773,7 +1789,10 @@ def render():
                     return
                 _started = _p.get("phase_started")
                 _html(_loading_card_html(
-                        _p.get("step", 2), _p.get("detail", ""),
+                        _p.get("step", 1), _p.get("detail", ""),
+                        frac=_p.get("frac", 0.0),
+                        counter=(f"生成AI {_p.get('ai_done', 0)}/{_p['ai_total']}"
+                                 if _p.get("step") == 3 and _p.get("ai_total") else ""),
                         server_secs=(time.time() - _started) if _started else None,
                         log=_p.get("timings"), phase=_p.get("phase"),
                         warnings=_p.get("warnings"),
@@ -1816,7 +1835,7 @@ def render():
         _n_with_text = sum(1 for _, t in _revs if t.strip())
 
         _html(
-            _loading_card_html(1, f"口コミ {_n_rev:,} 件 ／ 本文あり {_n_with_text:,} 件 — 評点・ポジ率を集計中"),
+            _loading_card_html(0, f"口コミ {_n_rev:,} 件 ／ 本文あり {_n_with_text:,} 件 — 評点・ポジ率を集計中"),
             into=_ph0,
         )
         scoring.compute_and_store(conn, _fid)
@@ -1836,7 +1855,7 @@ def render():
 
         # Init shared progress dict (thread writes to this directly)
         _new_prog: dict = {
-            "step": 2,
+            "step": 1,
             "detail": f"{_n_fac} 施設のキャッシュを確認中…" if _cached_matrix else
                       f"{_n_fac} 施設・{_n_with_text:,} 件の感情スコアを解析中 (1/{_n_fac})",
             "running": True,

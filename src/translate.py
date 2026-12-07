@@ -68,22 +68,55 @@ PROMPT = """次の口コミを日本語に訳してください。
 {{"translations": [{{"id": 1, "ja": "..."}}]}}"""
 
 
-def mark_languages(conn) -> int:
-    """language_of を未判定の行に入れる。**通信しない。**"""
+# 判定結果をまとめて書く単位（IN 句に並べる id の数）。
+MARK_CHUNK = 400
+
+
+def _names_of(facility_name) -> list:
+    return ([facility_name] if isinstance(facility_name, str)
+            else list(facility_name or []))
+
+
+def mark_languages(conn, facility_name=None, progress_cb=None) -> int:
+    """language_of を未判定の行に入れる。**通信しない。**
+
+    facility_name（1つかリスト）を渡すと、その施設の口コミだけを見る。
+
+    2026-12-07 まで、ここは DB の全施設・全口コミを対象にし、1件ごとに
+    UPDATE を1文ずつ送っていた。Turso は1文＝1往復なので、178施設ぶんの
+    未判定が残っている本番では数十分かかり、分析が「言語判定・和訳」で
+    止まって見えた（例外は出ないのでエラーにもならない）。
+    いまは対象施設に絞り、同じ言語の行を MARK_CHUNK 件ずつ1文で書く。
+    """
     from . import reliability  # noqa: PLC0415
 
-    rows = conn.execute(
-        "SELECT id, text FROM review WHERE text_lang IS NULL").fetchall()
-    n = 0
+    names = _names_of(facility_name)
+    sql = "SELECT r.id, r.text FROM review r"
+    args: tuple = ()
+    if names:
+        sql += (" JOIN facility f ON f.id = r.facility_id"
+                f" WHERE r.text_lang IS NULL AND f.name IN ({','.join('?' * len(names))})")
+        args = tuple(names)
+    else:
+        sql += " WHERE r.text_lang IS NULL"
+    rows = conn.execute(sql, args).fetchall()
+    by_lang: dict[str, list] = {}
     for r in rows:
         g = (lambda k, i: r[k] if not isinstance(r, tuple) else r[i])
-        lang = reliability.language_of(g("text", 1) or "")
-        conn.execute("UPDATE review SET text_lang = ? WHERE id = ?",
-                     (lang, g("id", 0)))
-        n += 1
-    if n:
+        by_lang.setdefault(reliability.language_of(g("text", 1) or ""), []).append(g("id", 0))
+    done = 0
+    for lang, ids in by_lang.items():
+        for i in range(0, len(ids), MARK_CHUNK):
+            chunk = ids[i:i + MARK_CHUNK]
+            conn.execute(
+                f"UPDATE review SET text_lang = ? WHERE id IN ({','.join('?' * len(chunk))})",
+                (lang, *chunk))
+            done += len(chunk)
+            if progress_cb:
+                progress_cb(done, len(rows))
+    if rows:
         conn.commit()
-    return n
+    return len(rows)
 
 
 def pending(conn, facility_name=None) -> list:
@@ -99,8 +132,7 @@ def pending(conn, facility_name=None) -> list:
            f"WHERE r.text_lang IN ({ph}) AND r.text_ja IS NULL "
            "AND r.text IS NOT NULL AND r.text != ''")
     args: list = list(TRANSLATABLE)
-    names = ([facility_name] if isinstance(facility_name, str)
-             else list(facility_name or []))
+    names = _names_of(facility_name)
     if names:
         sql += f" AND f.name IN ({','.join('?' * len(names))})"
         args.extend(names)
@@ -140,7 +172,7 @@ def _translate_batch(rows: list, api_key: str) -> tuple[dict, str]:
 
 
 def run(conn, api_key: str, *, facility_name=None,
-        batch: int = BATCH, progress_cb=None) -> Result:
+        batch: int = BATCH, progress_cb=None, mark_cb=None) -> Result:
     """未判定に言語を入れ、日本語以外を訳して保存する。
 
     api_key が無ければ判定だけ行う（判定は無料なので、キーが無くても
@@ -148,7 +180,7 @@ def run(conn, api_key: str, *, facility_name=None,
     """
     res = Result()
     try:
-        res.scanned = mark_languages(conn)
+        res.scanned = mark_languages(conn, facility_name, progress_cb=mark_cb)
     except Exception as e:
         res.error = f"言語判定に失敗: {e}"
         return res
