@@ -80,6 +80,26 @@ PROMPT = """次の口コミを日本語に訳してください。
 {{"translations": [{{"id": 1, "ja": "..."}}]}}"""
 
 
+# 和訳の費用の見込み（管理画面で押す前に出す）。
+#   単価は gemini-2.5-flash の第三者サイト掲載値（2026-10 時点）で、公式表では未確認。
+#   トークンは英語でおよそ4文字＝1。訳文（日本語＋JSONの形式）は原文の約1.6倍。
+PRICE_IN_PER_M = 0.30        # USD / 100万トークン（入力）
+PRICE_OUT_PER_M = 2.50       # USD / 100万トークン（出力）
+JPY_PER_USD = 150
+PROMPT_TOKENS_PER_CALL = 160
+
+
+def estimate_cost(rows: list, batch: int = BATCH) -> dict:
+    """[(id, text), ...] から和訳の費用の見込み（円）を出す。"""
+    chars = sum(len((t or "")[:MAX_CHARS]) for _, t in rows)
+    calls = -(-len(rows) // batch) if rows else 0
+    tok_in = chars / 4 + calls * PROMPT_TOKENS_PER_CALL + len(rows) * 10
+    tok_out = chars / 4 * 1.6 + len(rows) * 20
+    usd = tok_in / 1e6 * PRICE_IN_PER_M + tok_out / 1e6 * PRICE_OUT_PER_M
+    return {"n": len(rows), "calls": calls, "tokens_in": int(tok_in),
+            "tokens_out": int(tok_out), "jpy": usd * JPY_PER_USD}
+
+
 # 判定結果をまとめて書く単位（IN 句に並べる id の数）。
 MARK_CHUNK = 400
 

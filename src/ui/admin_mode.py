@@ -933,18 +933,29 @@ def render():
         _gkey = llm.get_api_key()
         _unmarked = conn.execute(
             "SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
-        _tr_wait = len(_tr.pending(conn)) if _gkey else 0
+        _tr_rows = _tr.pending(conn)            # キーが無くても件数と見込みは出す
+        _tr_est = _tr.estimate_cost(_tr_rows)
+        _tr_wait = len(_tr_rows) if _gkey else 0
         _todo, _n_fac = warmup.survey(conn)
         _done_fac = _n_fac - len(_todo)
 
         _w1, _w2, _w3, _w4 = st.columns(4)
         _w1.metric("言語判定待ち", f"{_unmarked:,} 件")
-        _w2.metric("和訳待ち", f"{_tr_wait:,} 件" if _gkey else "キー未設定")
+        _w2.metric("和訳待ち", f"{len(_tr_rows):,} 件",
+                   help="言語判定が済んだ口コミのうち、日本語以外でまだ訳していないもの")
         _w3.metric("スコア計算済み", f"{_done_fac} / {_n_fac} 施設")
         _w4.metric("残り", f"{len(_todo)} 施設")
 
         if _n_fac:
             st.progress(_done_fac / _n_fac)
+        if _tr_rows:
+            st.caption(
+                f"和訳の見込み費用：約 {_tr_est['jpy']:,.0f} 円"
+                f"（{_tr_est['n']:,} 件・呼び出し {_tr_est['calls']:,} 回・"
+                f"入力 {_tr_est['tokens_in']:,} / 出力 {_tr_est['tokens_out']:,} トークン）。"
+                "単価は gemini-2.5-flash の 2026-10 時点の掲載値・1ドル150円で計算。"
+                "無料枠のうちは0円（上限に当たると待ちが入る）。訳は保存され、二度は課金しません。"
+                + ("" if not _unmarked else " ※言語判定が済むと件数が増えることがあります。"))
         if not _gkey:
             st.caption("Gemini のキーが無いので和訳は飛ばします（言語判定とスコアだけ）。")
 

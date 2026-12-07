@@ -67,3 +67,13 @@ def test_budget_stops_and_leaves_the_rest():
         _fac(c, f"F{i:02d}", JA)
     rep = precompute.run(c, budget_s=0, log=lambda *_: None)
     assert rep.scored == [] and rep.remaining == 12
+
+
+def test_cost_estimate_scales_with_text():
+    from src import translate
+    e0 = translate.estimate_cost([])
+    assert e0["jpy"] == 0 and e0["calls"] == 0
+    rows = [(i, "x" * 250) for i in range(1000)]
+    e = translate.estimate_cost(rows)
+    assert e["calls"] == 25
+    assert 40 < e["jpy"] < 120          # 1,000件・250文字で数十円の水準
