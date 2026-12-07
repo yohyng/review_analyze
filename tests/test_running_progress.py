@@ -275,3 +275,25 @@ def test_truncated_json_retries_with_a_bigger_budget_and_explains(monkeypatch):
     data, err = llm.call_json("p", "k", max_tokens=900)
     assert data is None and seen == [900, 1800]
     assert "途中で切れました" in err and "1800" in err
+
+
+def test_rate_limit_wait_is_reported_and_daily_limit_fails_fast(monkeypatch):
+    import time
+
+    from src import translate
+    msgs, calls = [], []
+
+    def fake(chunk, key):
+        calls.append(1)
+        return ({}, "API エラー (429): Please retry in 30s.") if len(calls) == 1 \
+            else ({rid: "訳" for rid, _ in chunk}, "")
+
+    monkeypatch.setattr(translate, "_translate_batch", fake)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    got, err = translate._translate_with_retry([(1, "x")], "k", msgs.append)
+    assert err == "" and msgs and "31 秒待っています" in msgs[0]
+
+    monkeypatch.setattr(translate, "_translate_batch",
+                        lambda c, k: ({}, "API エラー (429): quota exceeded. Please retry in 7200s."))
+    got, err = translate._translate_with_retry([(1, "x")], "k")
+    assert "1日の上限" in err

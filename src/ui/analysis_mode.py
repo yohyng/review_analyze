@@ -1280,8 +1280,11 @@ def _analysis_worker(prog: dict) -> None:
                     detail=f"口コミの言語を判定中（{i:,}/{n:,} 件）",
                     frac=0.3 * (i / n if n else 0.0)),
                 progress_cb=lambda i, n: prog.update(
-                    detail=f"日本語以外の口コミを和訳中（{i}/{n}）",
-                    frac=0.3 + 0.7 * (i / n if n else 0.0)))
+                    detail=f"日本語以外の口コミを和訳中（{i}/{n}）・40件ずつ、4つ同時に送っています",
+                    frac=0.3 + 0.7 * (i / n if n else 0.0)),
+                # 待っている理由（上限の待ち・崩れた返答の訳し直し）を出す。
+                # 出さないと、件数が増えないまま数分黙り、止まって見えた。
+                status_cb=lambda msg: prog.update(detail=f"和訳：{msg}"))
             if _trres.translated:
                 prog["detail"] = f"{_trres.translated} 件を和訳しました"
             ss_out["an_translate"] = {

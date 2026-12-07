@@ -205,7 +205,7 @@ def _translate_batch(rows: list, api_key: str) -> tuple[dict, str]:
 
 def run(conn, api_key: str, *, facility_name=None,
         batch: int = BATCH, progress_cb=None, mark_cb=None,
-        limit: int | None = None) -> Result:
+        limit: int | None = None, status_cb=None) -> Result:
     """未判定に言語を入れ、日本語以外を訳して保存する。
 
     api_key が無ければ判定だけ行う（判定は無料なので、キーが無くても
@@ -235,7 +235,7 @@ def run(conn, api_key: str, *, facility_name=None,
     # 通信だけを並べる。DB への書き込みはこのスレッドでまとめて行う
     # （Turso の接続をスレッド間で共有しない）。
     with ThreadPoolExecutor(max_workers=max(1, min(WORKERS, len(chunks)))) as ex:
-        futs = {ex.submit(_translate_with_retry, c, api_key): c for c in chunks}
+        futs = {ex.submit(_translate_with_retry, c, api_key, status_cb): c for c in chunks}
         for fut in as_completed(futs):
             chunk = futs[fut]
             try:
@@ -265,7 +265,7 @@ def run(conn, api_key: str, *, facility_name=None,
 _RETRY_IN = re.compile(r"retry in ([0-9.]+)\s*s", re.I)
 
 
-def _translate_with_retry(chunk: list, api_key: str) -> tuple[dict, str]:
+def _translate_with_retry(chunk: list, api_key: str, status_cb=None) -> tuple[dict, str]:
     """上限（429・RESOURCE_EXHAUSTED・"Please retry in 40s"）なら言われた秒数
     待ってやり直す。以前は即失敗扱いで、202件が原文のまま残った。"""
     import time  # noqa: PLC0415
@@ -279,16 +279,26 @@ def _translate_with_retry(chunk: list, api_key: str) -> tuple[dict, str]:
         # 返答の JSON が崩れた（長い返答が途中で切れる等）→ 半分に分けてやり直す。
         # 40件まとめた本番で 120件が「JSONの解析に失敗」になった（2026-12-07）。
         if ("json" in low or "解析" in err or "想定外" in err) and len(chunk) > 1:
+            if status_cb:
+                status_cb(f"返答が崩れたので {len(chunk)} 件を分けて訳し直しています")
             mid = len(chunk) // 2
-            g1, e1 = _translate_with_retry(chunk[:mid], api_key)
-            g2, e2 = _translate_with_retry(chunk[mid:], api_key)
+            g1, e1 = _translate_with_retry(chunk[:mid], api_key, status_cb)
+            g2, e2 = _translate_with_retry(chunk[mid:], api_key, status_cb)
             return {**g1, **g2}, (e1 or e2)
         if not ("429" in err or "retry in" in low or "exhausted" in low or "quota" in low):
             return got, err             # 上限以外のエラーは待っても直らない
         if attempt == RETRIES:
             break
         m = _RETRY_IN.search(err)
-        time.sleep(min(float(m.group(1)) + 1 if m else 15.0 * (attempt + 1), 65.0))
+        wait = float(m.group(1)) + 1 if m else 15.0 * (attempt + 1)
+        # 1日の上限（per day・数分以上待てと言われる）は、待っても今日は戻らない。
+        # 黙って数分待つより、すぐに理由を返す（2026-12-07「止まってエラーが出ない」）。
+        if wait > 120 or "per day" in low or "perday" in low:
+            return {}, f"Gemini の1日の上限に達しました（明日以降に続きから訳せます）：{err}"
+        if status_cb:
+            status_cb(f"Gemini の上限のため {wait:.0f} 秒待っています"
+                      f"（やり直し {attempt + 1}/{RETRIES} 回目）")
+        time.sleep(min(wait, 65.0))
     return {}, err
 
 
