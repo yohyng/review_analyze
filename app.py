@@ -275,38 +275,9 @@ else:
 
         _html("<hr>")
 
-        _page = st.session_state["admin_page"]
-        _NAV = [
-            ("📊 ダッシュボード", "dashboard"),
-            ("🏢 施設管理", "facilities"),
-            ("📥 データ取り込み", "import"),
-            None,
-            ("🧭 トピックスコア", "topic"),
-            ("📈 強み・弱み", "score"),
-            ("💬 テキスト分析", "text"),
-            ("📑 レポート出力", "report"),
-            None,
-            ("⚡ 分析の事前計算", "warmup"),
-            ("🧭 NMSI（体験満足度）", "nmsi"),
-            ("📝 ページ要約", "summary"),
-            ("🧪 ダミーデータ", "dummy"),
-            ("🔬 CSVプロファイラ", "profiler"),
-            ("📡 KAIZODE連携", "kaizode"),
-            ("🔗 連携設定", "integration"),
-            ("👤 アカウント", "account"),
-        ]
-        for _item in _NAV:
-            if _item is None:
-                _html("<div style='font-size:10.5px;font-weight:700;color:#A7ABB0;"
-                    "letter-spacing:.08em;padding:8px 0 2px;'>──────────────</div>")
-            else:
-                _lbl, _key = _item
-                if st.button(
-                    _lbl, key=f"nav_{_key}", width="stretch",
-                    type="primary" if _page == _key else "secondary",
-                ):
-                    st.session_state["admin_page"] = _key
-                    st.rerun()
+        # メニューは src/ui/admin_nav.py（3グループ＋畳んだ旧画面）
+        from src.ui import admin_nav
+        admin_nav.sidebar()
 
         _html("<div style='height:8px'></div>")
         _who = st.session_state.get("admin_email")

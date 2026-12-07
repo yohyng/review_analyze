@@ -77,6 +77,9 @@ def render():
     _infer_facilities_cached = data.infer_facilities_cached
     _parse_reviews_cached = data.parse_reviews_cached
     _page = st.session_state["admin_page"]
+    # グループの中のページはここのタブで切り替える（admin_nav）
+    from src.ui import admin_nav
+    admin_nav.tabs()
 
     # ══════════════════════════════════════════════════════════════════════ #
     # ダッシュボード
@@ -124,7 +127,7 @@ def render():
             )
         else:
             st.info(
-                "まだデータがありません。「📥 データ取り込み」からCSVを投入してください。"
+                "まだデータがありません。「施設と口コミ → CSV・Excel 取り込み」からCSVを投入してください。"
             )
 
     # ══════════════════════════════════════════════════════════════════════ #
@@ -136,7 +139,7 @@ def render():
         overview = db.facility_overview(conn)
         if not overview:
             st.info("まだデータがありません。")
-            st.markdown("👉 **📥 データ取り込み** から口コミCSVを投入してください。")
+            st.markdown("👉 **施設と口コミ → CSV・Excel 取り込み** から口コミCSVを投入してください。")
         else:
             st.dataframe(
                 pd.DataFrame(overview).drop(columns=["id"]),
@@ -649,7 +652,7 @@ def render():
             mat = analysis.google_matrix(conn)
 
         if mat.empty:
-            st.info("スコアデータがありません。「📥 データ取り込み」でExcelを登録してください。")
+            st.info("スコアデータがありません。「施設と口コミ → CSV・Excel 取り込み」でExcelを登録してください。")
             st.stop()
 
         all_names = list(mat.index)
@@ -1038,7 +1041,7 @@ def render():
 
         _names = analysis.facility_names(conn)
         if not _names:
-            st.info("施設がまだありません。先に「📥 データ取り込み」から登録してください。")
+            st.info("施設がまだありません。先に「施設と口コミ → CSV・Excel 取り込み」から登録してください。")
         else:
             _key_set = bool(nmsi_run.api_key())
             if not _key_set:
@@ -1151,7 +1154,7 @@ def render():
             if not _lk:
                 st.warning(
                     "Gemini の API キーが未設定です。"
-                    "「🔗 連携設定」で設定すると生成できます。"
+                    "「設定 → 連携設定」で設定すると生成できます。"
                 )
             _sel = st.selectbox("施設", _names, key="sum_facility")
 

@@ -342,7 +342,7 @@ def _kz_collect_section(conn, query: str) -> None:
     #   取得前の判定カードが出すので、使いすぎはそこで止める。
     key = _resolve_kaizode_key()
     if not key:
-        st.warning("KAIZODE APIキーが未設定です（管理 → 📡 KAIZODE連携 で設定してください）。")
+        st.warning("KAIZODE APIキーが未設定です（管理 → 施設と口コミ → KAIZODE から取得 で設定してください）。")
         return
 
     # ── 進行中の収集があれば、そちらを優先表示 ────────────────── #
@@ -527,7 +527,7 @@ def _peer_add_panel(conn, names: list, target: str, selected: list) -> None:
         # ここから先は収集が要る（EMPTY / NEW）＝ 対象施設とまったく同じ道
         _kzkey = _resolve_kaizode_key()
         if not _kzkey:
-            st.warning("KAIZODE APIキーが未設定です（管理 → 📡 KAIZODE連携）。")
+            st.warning("KAIZODE APIキーが未設定です（管理 → 施設と口コミ → KAIZODE から取得）。")
             return
         _collect_flow(conn, _plan, _kzkey, role="peer")
 
@@ -590,7 +590,7 @@ def _onboard_panel(conn, p, meta: dict) -> None:
         # ここから先は収集が要る（EMPTY / NEW）
         _kzkey = _resolve_kaizode_key()
         if not _kzkey:
-            st.warning("KAIZODE APIキーが未設定です（管理 → 📡 KAIZODE連携）。")
+            st.warning("KAIZODE APIキーが未設定です（管理 → 施設と口コミ → KAIZODE から取得）。")
             return
 
         _collect_flow(conn, p, _kzkey)
@@ -987,7 +987,7 @@ def _collect_flow(conn, p, kzkey: str, role: str = "target") -> None:
     if not _gmkey:
         st.warning(
             "Google Maps APIキーが未設定のため、候補の検索と口コミ数の確認が"
-            "できません（管理 → 🔗 連携設定）。名前だけで発注すると、同名の"
+            "できません（管理 → 設定 → 連携設定）。名前だけで発注すると、同名の"
             "別施設を拾ったまま枠を使うおそれがあります。"
         )
         _cands = []

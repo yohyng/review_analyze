@@ -71,10 +71,11 @@ def test_the_admin_page_is_disabled_without_a_key():
 
 
 def test_nmsi_page_is_reachable_only_from_the_admin_nav():
+    from src.ui import admin_nav
+    assert admin_nav.group_of("nmsi") == "レポートの準備"
     app = Path("app.py").read_text(encoding="utf-8")
-    assert '("🧭 NMSI（体験満足度）", "nmsi")' in app
     # 管理モードのナビは、app.py の認証ゲートより後ろで組まれる
-    assert app.index('if not st.session_state.get("admin_authed")') < app.index('"nmsi")')
+    assert app.index('if not st.session_state.get("admin_authed")') < app.index("admin_nav.sidebar()")
 
 
 # ── スライドへの反映 ──────────────────────────────────────────────── #
@@ -180,3 +181,14 @@ def test_phases_with_no_sentences_are_dropped(tmp_path, monkeypatch):
          "E_i": 0.0, "ポジティブ": 0.5, "文数": 0}]
     b = _bundle_with_nmsi(tmp_path, fx)
     assert "飲食・物販" not in slides.slide8_nmsi(b)
+
+
+def test_every_admin_page_is_in_exactly_one_group():
+    """整理しても、admin_mode の分岐にあるページはどれかのメニューから行ける。"""
+    import re
+    from src.ui import admin_nav
+    src = Path("src/ui/admin_mode.py").read_text(encoding="utf-8")
+    pages = set(re.findall(r'_page == "([a-z]+)"', src))
+    keys = [k for _, items in admin_nav.ALL_GROUPS for _, k in items]
+    assert sorted(keys) == sorted(set(keys))
+    assert pages == set(keys)
