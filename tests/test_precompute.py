@@ -54,7 +54,9 @@ def test_translation_throws_away_the_stale_score(monkeypatch):
     monkeypatch.setattr(translate, "_translate_batch",
                         lambda chunk, k: ({rid: "スタッフの対応が最悪で、館内も汚かった。"
                                            for rid, _ in chunk}, ""))
-    rep = precompute.run(c, api_key="k", log=lambda *_: None)
+    # 全施設では訳さない（既定）
+    assert precompute.run(c, api_key="k", log=lambda *_: None).translated == 0
+    rep = precompute.run(c, names=["A"], api_key="k", log=lambda *_: None)
     assert rep.translated == 1 and rep.invalidated == 1 and rep.scored == ["A"]
     after = c.execute("SELECT topics_json FROM topic_score_cache WHERE facility_id=?",
                       (fid,)).fetchone()[0]

@@ -41,7 +41,8 @@ jobs:
           TURSO_TOKEN: ${{ secrets.TURSO_TOKEN }}
         run: python scripts/fetch_kaizode.py --sync
 
-      # 取り込んだ施設（と残っている施設）の言語判定・和訳・スコアを先に済ませる。
+      # 取り込んだ施設（と残っている施設）の言語判定・スコアを先に済ませる。
+      # 全施設の和訳はしない（課金。資料に出す施設は分析時に訳す）。
       # 分析は保存済みを読むだけになる。時間切れでも進んだぶんは残り、翌日続きから。
       - name: Precompute (language, translation, scores)
         if: ${{ !cancelled() }}     # 同期が転んでも、残っている施設の下ごしらえは進める

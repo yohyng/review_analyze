@@ -47,7 +47,7 @@ def invalidate_scores(conn, facility_ids) -> int:
 
 
 def run(conn, *, names=None, api_key: str = "", budget_s: float | None = None,
-        log=print, progress_cb=None) -> Report:
+        log=print, progress_cb=None, translate_all: bool = False) -> Report:
     """names（施設名のリスト）だけ、または None で全施設を事前計算する。
 
     budget_s を超えたら区切りのいいところで止める。進んだぶんは保存済みなので、
@@ -62,7 +62,10 @@ def run(conn, *, names=None, api_key: str = "", budget_s: float | None = None,
     rep.marked = translate.mark_languages(conn, names)
     log(f"言語判定: {rep.marked:,} 件")
 
-    if api_key and left():
+    # 和訳は施設を指定したとき（取り込んだ施設・分析する施設）だけ。
+    # 全施設（names=None）は translate_all を明示したときに限る
+    # （本番で 32,522件・約2,000円になった。2026-12-07）。
+    if api_key and left() and (names or translate_all):
         tr = translate.run(conn, api_key, facility_name=names,
                            progress_cb=(lambda i, n: progress_cb("和訳", i, n))
                            if progress_cb else None)

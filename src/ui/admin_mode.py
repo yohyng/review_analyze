@@ -935,7 +935,12 @@ def render():
             "SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
         _tr_rows = _tr.pending(conn)            # キーが無くても件数と見込みは出す
         _tr_est = _tr.estimate_cost(_tr_rows)
-        _tr_wait = len(_tr_rows) if _gkey else 0
+        # 全施設の和訳は既定でしない（2026-12-07：本番で 32,522件・約2,000円・
+        #   無料枠なら数日）。和訳が要るのは資料に出す施設だけで、それは分析時と
+        #   取り込み時に自動で訳す。ここで訳すのは明示的に選んだときだけ。
+        _tr_on = st.checkbox("全施設の和訳も行う（課金されます）", value=False,
+                             key="warmup_translate", disabled=not _gkey)
+        _tr_wait = len(_tr_rows) if (_gkey and _tr_on) else 0
         _todo, _n_fac = warmup.survey(conn)
         _done_fac = _n_fac - len(_todo)
 
