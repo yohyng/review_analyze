@@ -142,12 +142,12 @@ def _image_export_block(deck: list, target: str) -> None:
     """画像PDF・画像PPTX の書き出し。ブラウザが無い環境では案内だけ出す。"""
     from src import image_export  # noqa: PLC0415
 
+    # ブラウザが無い環境（いまの本番）では何も出さない。案内文だけ出ていても
+    # 押せるものが無く、邪魔なだけだった（2026-12-07 利用者の判断）。
+    if not image_export.available():
+        return
     st.divider()
     st.markdown("**資料を書き出す**（1ページ＝1枚の画像。どこで開いても同じ見た目）")
-    if not image_export.available():
-        st.caption("この環境には画像書き出しに必要なブラウザがありません。"
-                   "上の「⬇ PowerPointでダウンロード」を使ってください。")
-        return
     _key = f"an_imgexp_{target}"
     if st.button("🖼 画像PDF・画像PPTXを作る", key="an_imgexp_btn"):
         import tempfile  # noqa: PLC0415
@@ -2092,47 +2092,5 @@ def render():
         else:
             st.warning("分析結果がありません。設定に戻って再実行してください。")
 
-        # ── Details (topic score table / LLM insights) ─────────────────── #
-        if _ts is not None and not _ts.empty:
-            with st.expander("🧭 トピックスコアの詳細（言及度・統合スコア・重み）", expanded=False):
-                _df = pd.DataFrame([
-                    {
-                        "トピック（指標軸）": t.name,
-                        "感情スコア": round(t.sentiment_100, 1),
-                        "言及度(%)": round(t.salience_pct, 1),
-                        "統合スコア": round(t.avg_score, 4),
-                        "重み": round(t.weight, 3),
-                    }
-                    for t in _ts.sorted_by_sentiment()
-                ])
-                st.dataframe(_df, width="stretch", hide_index=True)
-                st.plotly_chart(
-                    charts.topic_salience_bar(_ts), width="stretch", key="an_ts_sal"
-                )
-                st.caption(f"モデル全体スコア Σ(avg×重み) = {_ts.overall_100} / 100")
-
-        insights = st.session_state.get("insights")
-        if insights and st.session_state.get("insights_facility") == _target:
-            with st.expander("✨ LLMインサイト（全文）", expanded=False):
-                st.markdown(f"**まとめ**: {insights.summary}")
-                _ic1, _ic2 = st.columns(2)
-                with _ic1:
-                    st.markdown("**💪 強み**")
-                    for item in insights.strengths:
-                        st.markdown(f"- {item}")
-                with _ic2:
-                    st.markdown("**⚠️ 弱み**")
-                    for item in insights.weaknesses:
-                        st.markdown(f"- {item}")
-                if insights.implications:
-                    st.markdown("**💡 示唆**")
-                    for item in insights.implications:
-                        st.markdown(f"- {item}")
-                if insights.improvements:
-                    st.markdown("**🔧 改善提案**")
-                    for item in insights.improvements:
-                        st.markdown(f"- {item}")
-
-        st.divider()
-        st.button("← 設定に戻って別の施設を分析する", key="an_back_main",
-                  on_click=_set_state, args=("an_screen", "setup"))
+        # トピックスコアの詳細・LLMインサイト全文・下の「設定に戻る」は外した
+        # （2026-12-07 利用者の判断。資料の中に出ているものの重複で、戻るは上にある）。
