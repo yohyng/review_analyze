@@ -112,13 +112,26 @@ _ANIM_CSS = """
 """
 
 
+# 同じ工程にこれ以上いたら「止まっているかも」を出す（秒）。
+# 生成AIの1回の呼び出しは最大60秒で切れる（src/llm.py の timeout）。
+STALL_SECS = 90
+
+
 def loading_card_html(current: int, detail: str = "",
-                      server_secs: float | None = None) -> str:
+                      server_secs: float | None = None,
+                      log: list | None = None, phase: str | None = None,
+                      warnings: list | None = None,
+                      stall_secs: float = STALL_SECS) -> str:
     """Full-screen loading overlay — step list with per-step detail text.
 
     `current` = index of the step currently running (0-based).
     `detail`  = fine-grained message shown directly under the active step.
     `server_secs` = サーバ側で測ったこの工程の経過秒。
+    `log`     = 終わった工程と所要秒 [(工程名, 秒), ...]。下に一覧で出す。
+    `phase`   = いまの工程名（log の続きとして「実行中」で出す）。
+    `warnings`= 失敗したが分析は続けた処理（和訳・生成AIなど）。黙って
+                捨てると「文章が空なのに理由が分からない」になるので見せる。
+    `stall_secs` を超えて同じ工程にいるときは、止まっている可能性を明示する。
 
     CSS animations (sweep bar / dots / timer) continue client-side even while
     Python is blocked by synchronous computation.
@@ -195,15 +208,56 @@ def loading_card_html(current: int, detail: str = "",
         f'<div style="height:100%;width:{pct}%;background:{ACCENT};border-radius:99px;'
         'transition:width .4s ease;"></div></div></div>'
     )
+    # 工程ごとの記録（終わったもの＋いまのもの）。ステップ6つだけだと
+    # 1ステップの中で数分黙ることがあり、止まって見えた（2026-12-07）。
+    log_rows = []
+    for name, secs in (log or [])[-4:]:
+        log_rows.append(
+            '<div style="display:flex;justify-content:space-between;gap:12px;">'
+            f'<span>✓ {escape(str(name))}</span><span>{float(secs):,.1f} 秒</span></div>')
+    if phase:
+        cur = f"{server_secs:,.0f} 秒" if server_secs is not None else ""
+        log_rows.append(
+            '<div style="display:flex;justify-content:space-between;gap:12px;'
+            f'color:{ACCENT};font-weight:700;">'
+            f'<span>▶ {escape(str(phase))}</span><span>{cur}</span></div>')
+    log_html = ""
+    if log_rows:
+        log_html = ('<div style="margin-top:12px;padding-top:10px;border-top:1px solid #EEEDE7;'
+                    'font-size:11.5px;color:#5B6672;line-height:1.8;">'
+                    f'<div style="font-weight:800;color:#3A434E;margin-bottom:2px;">処理の記録'
+                    f'（{len(log or [])} 工程完了）</div>'
+                    + "".join(log_rows) + '</div>')
+    stall_html = ""
+    if server_secs is not None and server_secs >= stall_secs:
+        stall_html = (
+            '<div style="margin-top:10px;padding:10px 12px;border-radius:10px;'
+            'background:#FFF6E5;border:1px solid #F0C36D;font-size:12px;color:#7A5300;'
+            'line-height:1.6;">'
+            f'「{escape(str(phase or "この工程"))}」で {server_secs:,.0f} 秒止まっています。'
+            '生成AIの応答待ち（1回最大60秒）なら、もう少しで進みます。'
+            '3分以上変わらなければ、下の「分析を中止する」で戻ってやり直してください。</div>')
+    warn_html = ""
+    if warnings:
+        warn_html = (
+            '<div style="margin-top:10px;padding:10px 12px;border-radius:10px;'
+            'background:#FDEEEE;border:1px solid #E7A3A3;font-size:12px;color:#8A1F1F;'
+            'line-height:1.6;"><b>うまくいかなかった処理（分析は続けています）</b>'
+            + f"（{len(warnings)} 件）"
+            + "".join(f"<div style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>"
+                      f"・{escape(str(w))}</div>" for w in warnings[-3:]) + '</div>')
     return (
         '<div style="position:fixed;inset:0;z-index:2147483000;background:#F7F7F4;'
         'display:flex;align-items:center;justify-content:center;padding:20px;">'
         f'{anim_css}'
-        '<div class="vb-load-card" style="margin:0;">'
+        # 中止ボタン（画面下に固定）と重ならないよう、カードは下を空けて中でスクロール
+        '<div class="vb-load-card" style="margin:0 0 90px;max-height:calc(100vh - 130px);'
+        'overflow-y:auto;">'
         '<div class="vb-load-title">口コミを解析しています…</div>'
         f'<div class="vb-load-sub">{escape(subtitle)}</div>'
         + progress
         + "".join(rows)
+        + stall_html + warn_html + log_html
         + "</div></div>"
     )
 

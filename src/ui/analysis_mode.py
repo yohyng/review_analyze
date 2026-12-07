@@ -1132,6 +1132,20 @@ def _mark(prog: dict, phase: str | None) -> None:
     prog["phase_started"] = now
 
 
+def _warn(prog: dict, what: str, err=None) -> None:
+    """失敗したが分析は続けた処理を記録する（ローディングとプレビューに出す）。
+
+    以前は `except Exception: pass` で黙って捨てていたため、和訳や文章生成が
+    落ちても画面には何も出ず、「文章が空なのに理由が分からない」「止まって
+    見える」になっていた（2026-12-07）。
+    """
+    msg = what
+    if err:
+        e = str(err).strip().splitlines()
+        msg += f"：{(e[-1] if e else type(err).__name__)[:160]}"
+    prog.setdefault("warnings", []).append(msg)
+
+
 @st.cache_data(ttl=1800, show_spinner=False)
 def _places_cached(_conn_key: str, name: str, api_key: str) -> dict:
     """Places の写真と住所をセッション内で一時的に持つ。
@@ -1238,8 +1252,10 @@ def _analysis_worker(prog: dict) -> None:
             ss_out["an_translate"] = {
                 "needed": _trres.needed, "translated": _trres.translated,
                 "failed": _trres.failed, "error": _trres.error}
-        except Exception:
-            pass        # 訳せなくても原文で分析は続ける
+            if _trres.error or _trres.failed:
+                _warn(prog, f"和訳（{_trres.failed} 件失敗・原文のまま分析）", _trres.error)
+        except Exception as _e:
+            _warn(prog, "和訳（原文のまま分析）", _e)   # 訳せなくても続ける
 
         # ③-a  テキストプロファイル（session_state → DBキャッシュ → build_profile）
         _mark(prog, "テキストプロファイル")
@@ -1428,13 +1444,17 @@ def _analysis_worker(prog: dict) -> None:
                 _profile.bigrams["フレーズ"].tolist()
                 if not _profile.bigrams.empty else []
             )
-            prog["detail"] = f"LLMに強み・弱み・示唆の生成を依頼中（キーワード {len(_kw)} 語）"
+            _mark(prog, "生成AI：強み・弱み・示唆")
+            prog["detail"] = (f"生成AIに強み・弱み・示唆の生成を依頼中（キーワード {len(_kw)} 語）"
+                              "・応答待ち 最大60秒")
             _prompt = llm.build_prompt(
                 tgt, _diff, _kw, _bi, _profile.high_rated, _profile.low_rated
             )
             _res = llm.generate_insights(_prompt, akey)
             if not _res.error:
                 _insights = _res
+            else:
+                _warn(prog, "生成AI：強み・弱み・示唆", _res.error)
 
         # ⑤-b  SLIDE 4 の変化点に「何が起きたか」を書かせる。
         #      影響ptは timeline 側で算出済みで、LLM には文章だけを任せる。
@@ -1447,7 +1467,9 @@ def _analysis_worker(prog: dict) -> None:
             _series = db.monthly_sentiment_series(tconn, _tgt_fid_row["id"])
             _cps = timeline.detect_change_points(_series)
             if _cps:
-                prog["detail"] = f"評価が動いた {len(_cps)} 時点の要因を口コミから抽出中"
+                _mark(prog, "生成AI：評価の変化点")
+                prog["detail"] = (f"評価が動いた {len(_cps)} 時点の要因を口コミから抽出中"
+                                  "・応答待ち 最大60秒")
                 for _cp in _cps:
                     _cp._reviews = timeline.reviews_for_point(
                         tconn, _tgt_fid_row["id"], _cp.ym
@@ -1459,19 +1481,25 @@ def _analysis_worker(prog: dict) -> None:
         #      voices.apply_llm_result 側で必ず検証する。
         _voices = None
         if akey and revs:
-            prog["detail"] = "特徴的な口コミを4つの観点で抽出中"
+            _mark(prog, "生成AI：特徴的な口コミ")
+            prog["detail"] = "特徴的な口コミを4つの観点で抽出中・応答待ち 最大60秒"
             _vdata, _verr = llm.pick_voice_quadrants(tgt, revs, akey)
             if not _verr:
                 _voices = voices.apply_llm_result(revs, _vdata)   # 不正なら None
+            else:
+                _warn(prog, "生成AI：特徴的な口コミ", _verr)
 
         # ⑤-d  SLIDE 7 の企画仮説・打ち手。課題とスコアはコード側で確定済みで、
         #      LLM には文章と「実現しやすさ」の見立てだけを書かせる。
         def _disc(_iss):
             """build_bundle が課題を確定した時点で呼ばれる。失敗時は None。"""
-            prog["detail"] = f"抽出した {len(_iss)} 課題の企画仮説を作成中"
+            _mark(prog, "生成AI：課題の企画仮説")
+            prog["detail"] = f"抽出した {len(_iss)} 課題の企画仮説を作成中・応答待ち 最大60秒"
             _ddata, _derr = llm.build_discussion_points(
                 tgt, _iss, akey, samples=revs[:20]
             )
+            if _derr:
+                _warn(prog, "生成AI：課題の企画仮説", _derr)
             return None if _derr else _ddata
 
         # ⑥  レポート生成
@@ -1521,14 +1549,17 @@ def _analysis_worker(prog: dict) -> None:
             _names = list(_ss.DECK_SLIDES)
 
             def _ss_prog(i, total, slide):
+                _mark(prog, f"生成AI：ページ要約 {i}/{total}")
                 prog["detail"] = (f"ページ要約を生成中（{i}/{total}）"
-                                  f"：{_ss.SLIDE_TITLES.get(slide, slide)}")
+                                  f"：{_ss.SLIDE_TITLES.get(slide, slide)}・応答待ち 最大60秒")
 
             try:
-                _ss.build_all(tconn, tgt, _bundle, akey,
-                              slides=_names, progress_cb=_ss_prog)
-            except Exception:
-                pass      # 文章が無くてもレポート自体は出す
+                _ssres = _ss.build_all(tconn, tgt, _bundle, akey,
+                                       slides=_names, progress_cb=_ss_prog)
+                for _sl, _er in (_ssres or {}).get("failed") or []:
+                    _warn(prog, f"ページ要約「{_ss.SLIDE_TITLES.get(_sl, _sl)}」", _er)
+            except Exception as _e:
+                _warn(prog, "ページ要約（文章は空欄で出します）", _e)
             # **生成した文章を bundle に戻す。** build_bundle は生成前の
             # 状態で読んでいるので、ここで入れ直さないと全部捨てられる。
             _bundle["slide_summaries"] = preview._slide_summaries(tconn, tgt)
@@ -1558,8 +1589,9 @@ def _analysis_worker(prog: dict) -> None:
             )
             _tmp_v5 = Path(tempfile.mkdtemp()) / f"VoiceBAUM_18p_{tgt}.pptx"
             report_v5.build_report_v5(_ctx5, _tmp_v5)
-        except Exception:
+        except Exception as _e:
             _tmp_v5 = None      # 18枚版が作れなくても既存レポートは出す
+            _warn(prog, "18枚版PPTX（既定のレポートは出ます）", _e)
 
         # 結果を受け渡し用 dict へ（session_state 反映はメインスレッド）
         ss_out["an_preview"]        = _bundle
@@ -1582,6 +1614,7 @@ def _analysis_worker(prog: dict) -> None:
         except Exception:
             pass
 
+        ss_out["an_warnings"] = list(prog.get("warnings") or [])
         _mark(prog, None)
         prog["step"]   = 6
         prog["detail"] = "完了しました"
@@ -1692,7 +1725,14 @@ def render():
 
         # ── ② エラー → 内容を出して停止 ─────────────────────────────── #
         if _prog.get("error"):
-            st.error("分析中にエラーが発生しました:\n\n```\n" + _prog["error"] + "\n```")
+            _where = (_prog.get("phase") or "").strip()
+            st.error((f"「{_where}」の途中で" if _where else "")
+                     + "分析が止まりました。\n\n```\n" + _prog["error"] + "\n```")
+            if _prog.get("timings"):
+                st.caption("ここまでに終わった処理："
+                           + "／".join(f"{n} {t}秒" for n, t in _prog["timings"]))
+            for _w in _prog.get("warnings") or []:
+                st.warning(_w)
             if st.button("設定に戻る", key="an_err_back"):
                 st.session_state["an_screen"] = "setup"
                 st.session_state.pop(_PROG_KEY, None)
@@ -1717,6 +1757,17 @@ def render():
             @st.fragment(run_every="1s")
             def _progress_ui():
                 _p = st.session_state.get(_PROG_KEY) or {}
+                # スレッドが done も error も立てずに消えたら、ここで拾う。
+                # 以前はこの確認が画面全体の再描画のときにしか走らず、
+                # 1秒ごとの再描画（ここ）では見ていなかったので、落ちても
+                # ローディングが永久に回り続けた（2026-12-07「止まって見える」）。
+                _th2 = _p.get("_thread")
+                if (_th2 is not None and not _th2.is_alive()
+                        and not _p.get("done") and not _p.get("error")):
+                    _p["error"] = (
+                        f"分析が「{_p.get('phase') or '途中'}」で予期せず終了しました"
+                        "（メモリ不足やサーバの再起動の可能性があります）。"
+                        "もう一度お試しください。")
                 if _p.get("done") or _p.get("error"):
                     st.rerun()      # scope="app" → 上の ①／② が処理する
                     return
@@ -1724,6 +1775,8 @@ def render():
                 _html(_loading_card_html(
                         _p.get("step", 2), _p.get("detail", ""),
                         server_secs=(time.time() - _started) if _started else None,
+                        log=_p.get("timings"), phase=_p.get("phase"),
+                        warnings=_p.get("warnings"),
                     ))
 
             _progress_ui()
@@ -1934,6 +1987,14 @@ def render():
             #    place_id だけ）。なので DB には焼かず、表示のたびに Google の
             #    URL を <img src> で参照する。PPTX には入らない。
             _places_photos(conn, _bundle)
+
+            # 分析は通ったが途中で失敗した処理（文章が空の理由など）を先に出す。
+            _wn = st.session_state.get("an_warnings") or []
+            if _wn:
+                with st.expander(f"⚠ うまくいかなかった処理が {len(_wn)} 件あります"
+                                 "（レポートは出ています）", expanded=True):
+                    for _w in _wn:
+                        st.markdown(f"- {_w}")
 
             # 遅いときの切り分け用。どの工程に何秒かかったかを畳んで出しておく。
             _tm = st.session_state.get("an_timings") or []

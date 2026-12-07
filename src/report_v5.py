@@ -264,7 +264,9 @@ def _s07_avg_score(prs, ctx: Ctx) -> None:
     for t in sorted(ts.topics, key=lambda x: -x.sentiment):
         kpis = kpi_mod.kpis_for(t.name) if hasattr(kpi_mod, "kpis_for") else []
         rows.append((t.name, f"{t.sentiment_100:.1f}", f"{t.salience_pct:.1f}%",
-                     ", ".join(kpis[:2]) if kpis else "—"))
+                     # kpis_for は Kpi を返す（文字列ではない）。以前は join で
+                     # 落ち、分析画面が黙って握りつぶしていた（2026-12-07 に発覚）
+                     ", ".join(k.code for k in kpis[:2]) if kpis else "—"))
     shown = _fit_rows(rows, ctx, "平均スコア")
     _table(slide, MARGIN, BODY + Inches(0.3), CONTENT_W, Inches(0.4),
            ["トピック", "平均スコア", "言及度", "KPI影響"], shown)
