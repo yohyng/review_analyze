@@ -207,11 +207,12 @@ def test_the_bypass_runs_before_the_mode_branch():
     assert src[line_start:bypass] == "if ", src[line_start:bypass]
 
 
-def test_analysis_mode_gates_read_the_same_flag():
-    """分析モード側の入口が別のフラグを見ていないこと。"""
+def test_collecting_reviews_does_not_require_login():
+    """口コミの取得にログインは求めない（2026-12-07 利用者の判断）。
+    PROFILE 編集だけは引き続き admin_authed を見る。"""
     from pathlib import Path
 
     src = Path("src/ui/analysis_mode.py").read_text(encoding="utf-8")
-    assert src.count('st.session_state.get("admin_authed")') >= 2
-    for label in ("ログインして続ける", "ログインして収集する"):
-        assert label in src, label
+    for label in ("ログインして続ける", "ログインして収集する", "収集にはログイン"):
+        assert label not in src, label
+    assert src.count('st.session_state.get("admin_authed")') == 1

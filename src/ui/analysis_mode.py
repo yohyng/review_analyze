@@ -337,13 +337,9 @@ def _kz_collect_section(conn, query: str) -> None:
         return
     _html("<div style='height:10px'></div>")
 
-    if not st.session_state.get("admin_authed"):
-        st.info(f"「{query}」の口コミはまだありません。収集するにはログイン（管理者）が必要です。")
-        if st.button("🔐 ログインして収集する", key="an_kz_login", width="stretch"):
-            st.session_state["app_mode"] = "admin"
-            st.rerun()
-        return
-
+    # 口コミの取得にログインは求めない（2026-12-07 利用者の判断）。
+    #   以前は取得枠の消費を管理者に限っていた。枠の上限と残りは
+    #   取得前の判定カードが出すので、使いすぎはそこで止める。
     key = _resolve_kaizode_key()
     if not key:
         st.warning("KAIZODE APIキーが未設定です（管理 → 📡 KAIZODE連携 で設定してください）。")
@@ -529,9 +525,6 @@ def _peer_add_panel(conn, names: list, target: str, selected: list) -> None:
             return
 
         # ここから先は収集が要る（EMPTY / NEW）＝ 対象施設とまったく同じ道
-        if not st.session_state.get("admin_authed"):
-            st.info("この施設の収集にはログイン（管理者）が必要です。")
-            return
         _kzkey = _resolve_kaizode_key()
         if not _kzkey:
             st.warning("KAIZODE APIキーが未設定です（管理 → 📡 KAIZODE連携）。")
@@ -596,12 +589,6 @@ def _onboard_panel(conn, p, meta: dict) -> None:
 
         # ここから先は収集が要る（EMPTY / NEW）
         _kzkey = _resolve_kaizode_key()
-        if not st.session_state.get("admin_authed"):
-            st.info("この施設はまだ登録されていません。収集にはログインが必要です。")
-            if st.button("🔐 ログインして続ける", width="stretch", key="an_go_login"):
-                st.session_state["app_mode"] = "admin"
-                st.rerun()
-            return
         if not _kzkey:
             st.warning("KAIZODE APIキーが未設定です（管理 → 📡 KAIZODE連携）。")
             return

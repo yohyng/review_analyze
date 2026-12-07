@@ -53,12 +53,11 @@ def test_ready_peers_are_added_without_collecting():
     assert "_kz_order(" not in ready
 
 
-def test_collecting_a_peer_needs_login_and_a_key():
-    """発注は枠を使うので、対象施設と同じ条件を課す。"""
+def test_collecting_a_peer_needs_a_key_but_no_login():
+    """対象施設と同じ条件（キーは要る・ログインは要らない）。"""
     panel = _src("def _peer_add_panel", "def _onboard_panel")
-    assert "admin_authed" in panel
-    assert "_resolve_kaizode_key()" in panel
-    assert panel.index("admin_authed") < panel.index('role="peer"')
+    assert "admin_authed" not in panel
+    assert panel.index("_resolve_kaizode_key()") < panel.index('role="peer"')
 
 
 # --------------------------------------------------------------------------- #
