@@ -185,7 +185,7 @@ def test_changing_the_model_invalidates_the_summary(tmp_path, monkeypatch):
             ss.Summary("slide8_nmsi", "x", "y"))
     assert ss.get(conn, "デモ美術館", "slide8_nmsi", b)
 
-    monkeypatch.setattr(llm, "GEMINI_MODEL", "別モデル")
+    monkeypatch.setenv("GEMINI_MODEL", "別モデル")      # secrets/環境変数で切り替えたとき
     assert ss.get(conn, "デモ美術館", "slide8_nmsi", b) is None
 
 

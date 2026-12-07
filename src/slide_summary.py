@@ -1014,7 +1014,8 @@ def _facility_id(conn, name: str):
 def model_name() -> str:
     from . import llm  # noqa: PLC0415
 
-    return getattr(llm, "GEMINI_MODEL", MODEL_FALLBACK)
+    f = getattr(llm, "current_model", None)
+    return f() if f else getattr(llm, "GEMINI_MODEL", MODEL_FALLBACK)
 
 
 def get(conn, facility: str, slide: str, b: dict) -> Optional[Summary]:

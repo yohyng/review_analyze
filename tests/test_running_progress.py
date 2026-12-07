@@ -115,3 +115,52 @@ def test_language_marking_is_scoped_and_batched():
     assert seen and seen[-1] == 1000
     left = c.execute("SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
     assert left == 500                        # 無関係な施設には触らない
+
+
+def test_model_is_picked_from_the_list_when_the_default_is_gone():
+    """2026-12-07：決め打ちの gemini-1.5-flash が提供終了で 404 になり全滅した。"""
+    from src import llm
+    models = [
+        {"name": "models/gemini-2.0-flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.0-flash", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.0-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.5-flash-image", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/gemini-3.0-flash-preview-09", "supportedGenerationMethods": ["generateContent"]},
+        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+    ]
+    assert llm.pick_model(models) == "gemini-3.0-flash"
+    assert llm.pick_model([]) is None
+
+
+def test_404_switches_model_and_retries(monkeypatch):
+    from src import llm
+
+    class R:
+        def __init__(self, code, body=""):
+            self.status_code, self.text = code, body
+
+    calls = []
+
+    def post(url, params=None, json=None, timeout=None):
+        calls.append(url)
+        return R(404) if "gone-model" in url else R(200)
+
+    monkeypatch.setattr(llm, "_resolved_model", None)
+    monkeypatch.setenv("GEMINI_MODEL", "")
+    monkeypatch.setattr(llm, "DEFAULT_MODEL", "gone-model")
+    monkeypatch.setattr(llm, "_discover_model", lambda k: "gemini-9-flash")
+    monkeypatch.setattr(llm.requests, "post", post)
+    assert llm._post({"contents": []}, "k", 5).status_code == 200
+    assert "gemini-9-flash" in calls[-1] and llm.current_model() == "gemini-9-flash"
+
+
+def test_no_hardcoded_model_endpoint_in_calls():
+    import inspect
+    from src import llm
+    src = inspect.getsource(llm)
+    assert src.count("requests.post(GEMINI_ENDPOINT") == 0
+
+
+def test_warnings_are_not_truncated():
+    long = "和訳：API エラー (404): models/gemini-1.5-flash is not found for API version v1beta"
+    assert long in components.loading_card_html(3, "x", warnings=[long])

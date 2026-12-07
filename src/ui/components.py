@@ -257,8 +257,9 @@ def loading_card_html(current: int, detail: str = "",
             'background:#FDEEEE;border:1px solid #E7A3A3;font-size:12px;color:#8A1F1F;'
             'line-height:1.6;"><b>うまくいかなかった処理（分析は続けています）</b>'
             + f"（{len(warnings)} 件）"
-            + "".join(f"<div style='white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>"
-                      f"・{escape(str(w))}</div>" for w in warnings[-3:]) + '</div>')
+            # 全文を折り返して出す（切ると肝心の理由が「mo…」で消える）
+            + "".join(f"<div style='word-break:break-all'>・{escape(str(w))}</div>"
+                      for w in warnings[-3:]) + '</div>')
     return (
         '<div style="position:fixed;inset:0;z-index:2147483000;background:#F4F5F8;'
         "font-family:'Noto Sans JP',sans-serif;"

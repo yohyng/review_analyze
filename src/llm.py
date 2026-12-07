@@ -19,11 +19,87 @@ from dataclasses import dataclass, field
 import pandas as pd
 import requests
 
-GEMINI_MODEL = "gemini-1.5-flash"
-GEMINI_ENDPOINT = (
-    "https://generativelanguage.googleapis.com/v1beta/models/"
-    f"{GEMINI_MODEL}:generateContent"
-)
+# 使うモデル。**名前を決め打ちにすると、Google が提供を終えた日に全部止まる。**
+#   2026-12-07、gemini-1.5-flash の提供終了で全呼び出しが 404 になり、
+#   和訳 1,932件・文章生成がすべて失敗した。
+#   順に: 環境変数/secrets の GEMINI_MODEL → 既定 → 404 なら一覧から自動で選ぶ。
+DEFAULT_MODEL = "gemini-2.5-flash"
+API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_resolved_model: str | None = None       # 404 のあと一覧から選び直したもの
+# 互換のため残す（画面の表示や他モジュールが参照している）
+GEMINI_MODEL = DEFAULT_MODEL
+GEMINI_ENDPOINT = f"{API_BASE}/models/{GEMINI_MODEL}:generateContent"
+
+
+def current_model() -> str:
+    m = os.environ.get("GEMINI_MODEL", "") or _secret("GEMINI_MODEL")
+    return (m or _resolved_model or DEFAULT_MODEL).strip()
+
+
+# 一覧から選ぶときに外すもの（画像・音声・埋め込み・軽量版・試験版）
+_SKIP = ("lite", "image", "tts", "live", "audio", "embedding", "thinking",
+         "exp", "learnlm", "gemma", "robotics", "computer")
+
+
+def pick_model(models: list[dict]) -> str | None:
+    """ListModels の結果から、文章生成に使う Flash を1つ選ぶ。新しい版ほど優先。"""
+    def ver(name: str) -> float:
+        m = re.search(r"gemini-(\d+(?:\.\d+)?)", name)
+        return float(m.group(1)) if m else 0.0
+    cands = []
+    for m in models or []:
+        name = str(m.get("name", "")).removeprefix("models/")
+        if "generateContent" not in (m.get("supportedGenerationMethods") or []):
+            continue
+        if not name.startswith("gemini-") or any(k in name for k in _SKIP):
+            continue
+        cands.append(name)
+    flash = [n for n in cands if "flash" in n] or cands
+    if not flash:
+        return None
+    # 版が新しい → 正式版（preview でない）→ 名前が短い（日付つきより本名）
+    return sorted(flash, key=lambda n: (-ver(n), "preview" in n, len(n)))[0]
+
+
+def _discover_model(api_key: str) -> str | None:
+    try:
+        r = requests.get(f"{API_BASE}/models", params={"key": api_key, "pageSize": 1000},
+                         timeout=20)
+        r.raise_for_status()
+        return pick_model(r.json().get("models") or [])
+    except Exception:
+        return None
+
+
+def _with_thinking_off(payload: dict, model: str) -> dict:
+    """2.5 系は既定で「考える」トークンを出力枠から使い、短い枠だと本文が
+    空になる。考えさせない設定を足す（他の版には足さない）。"""
+    if "2.5" not in model:
+        return payload
+    gc = dict(payload.get("generationConfig") or {})
+    gc.setdefault("thinkingConfig", {"thinkingBudget": 0})
+    return {**payload, "generationConfig": gc}
+
+
+def _post(payload: dict, api_key: str, timeout: int):
+    """generateContent を呼ぶ。モデルが無い（404）ときは一覧から選び直して1回だけやり直す。"""
+    global _resolved_model
+    model = current_model()
+    resp = requests.post(f"{API_BASE}/models/{model}:generateContent",
+                         params={"key": api_key},
+                         json=_with_thinking_off(payload, model), timeout=timeout)
+    if resp.status_code == 404:
+        alt = _discover_model(api_key)
+        if alt and alt != model:
+            _resolved_model = alt
+            resp = requests.post(f"{API_BASE}/models/{alt}:generateContent",
+                                 params={"key": api_key},
+                                 json=_with_thinking_off(payload, alt), timeout=timeout)
+    elif resp.status_code == 400 and "thinking" in resp.text.lower():
+        # 考えさせない設定を受け付けない版だった → 素のまま送り直す
+        resp = requests.post(f"{API_BASE}/models/{model}:generateContent",
+                             params={"key": api_key}, json=payload, timeout=timeout)
+    return resp
 
 
 @dataclass
@@ -105,14 +181,13 @@ def ping(api_key: str) -> tuple[bool, str]:
         "generationConfig": {"temperature": 0, "maxOutputTokens": 5},
     }
     try:
-        resp = requests.post(GEMINI_ENDPOINT, params={"key": api_key},
-                             json=payload, timeout=20)
+        resp = _post(payload, api_key, 20)
         resp.raise_for_status()
     except requests.exceptions.HTTPError:
         return False, f"API エラー ({resp.status_code}): {_extract_api_error(resp)}"
     except requests.exceptions.RequestException as e:
         return False, f"通信エラー: {e}"
-    return True, f"接続できました（{GEMINI_MODEL}）"
+    return True, f"接続できました（{current_model()}）"
 
 
 # --------------------------------------------------------------------------- #
@@ -181,12 +256,7 @@ def generate_insights(prompt: str, api_key: str) -> InsightResult:
         },
     }
     try:
-        resp = requests.post(
-            GEMINI_ENDPOINT,
-            params={"key": api_key},
-            json=payload,
-            timeout=60,
-        )
+        resp = _post(payload, api_key, 60)
         resp.raise_for_status()
     except requests.exceptions.HTTPError as e:
         msg = _extract_api_error(resp)
@@ -235,8 +305,7 @@ def call_json(prompt: str, api_key: str, *, max_tokens: int = 1500,
         },
     }
     try:
-        resp = requests.post(GEMINI_ENDPOINT, params={"key": api_key},
-                             json=payload, timeout=60)
+        resp = _post(payload, api_key, 60)
         resp.raise_for_status()
     except requests.exceptions.HTTPError:
         return None, f"API エラー ({resp.status_code}): {_extract_api_error(resp)}"

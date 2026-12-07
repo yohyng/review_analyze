@@ -1856,7 +1856,7 @@ GOOGLE_MAPS_API_KEY = "AIza..."
             with _gc1:
                 st.caption(
                     f"🔑 APIキー: 設定済み（{_g_src}・末尾 …{_g_key[-4:]}）"
-                    f"／ モデル {llm.GEMINI_MODEL}"
+                    f"／ モデル {llm.current_model()}"
                 )
             with _gc2:
                 if st.button("接続を確認", key="gm_ping", width="stretch"):

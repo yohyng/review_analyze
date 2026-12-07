@@ -1148,7 +1148,7 @@ def _warn(prog: dict, what: str, err=None) -> None:
     msg = what
     if err:
         e = str(err).strip().splitlines()
-        msg += f"：{(e[-1] if e else type(err).__name__)[:160]}"
+        msg += f"：{(e[-1] if e else type(err).__name__)[:400]}"
     prog.setdefault("warnings", []).append(msg)
 
 
