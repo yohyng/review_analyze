@@ -36,7 +36,7 @@ def inject_global_css() -> None:
        Streamlit は実行中 .stApp に data-test-script-state="running" を付ける。
        0.25秒たっても終わらないときだけ出す（すぐ終わる再描画でチラつかせない）。 */
     .stApp::before{{
-      content:""; position:fixed; top:0; left:0; right:0; height:3px; z-index:2147483647;
+      content:""; position:fixed; top:0; left:0; right:0; height:4px; z-index:2147483647;
       background:linear-gradient(90deg,transparent 0%,#E8386A 35%,#F59BB5 50%,#E8386A 65%,transparent 100%);
       background-size:45% 100%; background-repeat:no-repeat;
       opacity:0; pointer-events:none;
@@ -44,6 +44,20 @@ def inject_global_css() -> None:
     .stApp[data-test-script-state="running"]::before{{
       animation: vb-bar-in .2s ease .25s forwards, vb-bar-run 1.1s cubic-bezier(.4,0,.2,1) .25s infinite;
     }}
+    /* バーだけだと気づきにくい（2026-12-09）。0.35秒を超えたら、画面上部の中央に
+       「読み込み中…」の札（回る印つき）も出す。札は下の .vb-loading（本物の要素）。 */
+    .vb-loading{{
+      position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:2147483647;
+      pointer-events:none; opacity:0; display:flex; align-items:center; gap:10px;
+      padding:8px 18px 8px 14px; border-radius:999px; background:rgba(27,35,51,.92);
+      color:#fff; font:700 13px/1.2 'Noto Sans JP',sans-serif; letter-spacing:.04em;
+      box-shadow:0 6px 20px rgba(20,30,40,.22);
+    }}
+    .vb-loading i{{ width:14px; height:14px; border-radius:50%; flex:none;
+      border:2.5px solid rgba(255,255,255,.35); border-top-color:#E8386A;
+      animation: vb-rot2 .8s linear infinite; }}
+    .stApp[data-test-script-state="running"] .vb-loading{{ animation: vb-bar-in .18s ease .35s forwards; }}
+    @keyframes vb-rot2{{ to{{ transform:rotate(360deg); }} }}
     @keyframes vb-bar-in{{ to{{ opacity:1; }} }}
     @keyframes vb-bar-run{{ 0%{{ background-position:-45% 0; }} 100%{{ background-position:145% 0; }} }}
     /* 画面が切り替わったときは、新しい中身をふわっと出す。
@@ -237,6 +251,9 @@ def inject_global_css() -> None:
     }}
     .vb-step-label {{ font-size: 15px; font-weight: 700; color: #16202B; }}
     .vb-step-label-todo {{ font-size: 15px; font-weight: 600; color: #C5C4BC; }}
+    /* 札の入れ物は流れから外す（縦の隙間を取らせない） */
+    [data-testid="stElementContainer"]:has(.vb-loading){{ position:absolute !important; animation:none !important; z-index:2147483647; }}
     </style>
+    <div class="vb-loading" aria-hidden="true"><i></i>読み込み中…</div>
     """)
 
