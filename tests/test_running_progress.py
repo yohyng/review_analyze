@@ -297,3 +297,11 @@ def test_rate_limit_wait_is_reported_and_daily_limit_fails_fast(monkeypatch):
                         lambda c, k: ({}, "API エラー (429): quota exceeded. Please retry in 7200s."))
     got, err = translate._translate_with_retry([(1, "x")], "k")
     assert "1日の上限" in err
+
+
+def test_v5_report_does_not_need_an_llm_key():
+    """キーが無いと「_comp2 が未定義」で18枚版が毎回落ちていた（2026-12-09）。"""
+    import inspect
+    src = inspect.getsource(am._analysis_worker)
+    i = src.index("_comp2 = None")
+    assert i < src.index("if akey and not _profile.empty:")

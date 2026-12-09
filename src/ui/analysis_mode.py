@@ -1506,6 +1506,9 @@ def _analysis_worker(prog: dict) -> None:
             prog["ai_total"] = 4 + len(_ss0.DECK_SLIDES)
         prog["detail"] = f"比較対象 {n_peers} 施設との 22 観点スコア差分を計算中"
         _insights = None
+        # 18枚版 PPTX でも使う。キーが無いときも作っておく（以前はこの if の中でしか
+        # 作らず、キーが無いと「_comp2 が未定義」で18枚版が毎回落ちていた）。
+        _comp2 = None
         if akey and not _profile.empty:
             _comp2 = analysis.build_comparison(
                 tconn, tgt, ax, specific_name=spn, peers=_sel_peers
@@ -1642,6 +1645,12 @@ def _analysis_worker(prog: dict) -> None:
         #    追加の LLM 呼び出しは無い。ここまでで計算済みのものを詰め直すだけ。
         #    既存の可変長レポートは残し、選べるようにする。
         _tmp_v5 = None
+        if _comp2 is None:
+            try:
+                _comp2 = analysis.build_comparison(tconn, tgt, ax, specific_name=spn,
+                                                   peers=_sel_peers)
+            except Exception:
+                _comp2 = None
         try:
             from src import nmsi as _nmsi_pkg  # noqa: PLC0415
             from src.nmsi import run as _nmsi_run  # noqa: PLC0415
@@ -1990,6 +1999,12 @@ def render():
     # PREVIEW SCREEN — analysis result rendered as stacked slides
     # ══════════════════════════════════════════════════════════════════════ #
     elif st.session_state["an_screen"] == "preview":
+        # 結果画面は画面幅いっぱいだと資料が大きすぎる（2026-12-09）。
+        # 1枚ずつ読める大きさ（最大 1180px）にして左右に余白をとる。
+        _html("<style>[data-testid='stMainBlockContainer']{max-width:1180px!important;"
+              "padding-left:24px!important;padding-right:24px!important;margin:0 auto!important;"
+              "padding-top:0!important}[data-testid='stHeader']{display:none!important}"
+              ".st-key-vb_header > div{max-width:1180px!important}</style>")
         _target = st.session_state["an_target"]
         _result_path = st.session_state.get("an_result_path")
         _bundle = st.session_state.get("an_preview")

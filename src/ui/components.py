@@ -193,7 +193,9 @@ def loading_card_html(current: int, detail: str = "",
                 + (f'<span style="margin-left:8px;font-size:12px;color:{_LOAD_ACCENT};">{escape(counter)}</span>'
                    if counter else "") + '</div>'
                 # 詳細テキスト（数字アニメ付き）
-                f'<div style="font-size:11.5px;color:{_LOAD_ACCENT};margin-top:3px;line-height:1.55;">'
+                # 詳細は2行ぶん確保（1行⇄2行で下の行が上下しないように）
+                f'<div style="font-size:11.5px;color:{_LOAD_ACCENT};margin-top:3px;line-height:1.55;'
+                'min-height:3.1em;">'
                 f'▷ {_detail_with_animated_numbers(active_detail)}</div>'
                 # スイープバー
                 '<div class="vb-sweep"></div>'
@@ -292,14 +294,17 @@ def loading_card_html(current: int, detail: str = "",
     return (
         '<div style="position:fixed;inset:0;z-index:2147483000;background:#F4F5F8;'
         "font-family:'Noto Sans JP',sans-serif;"
-        'display:flex;align-items:center;justify-content:center;padding:20px;">'
+        # 縦中央だと中身の行数が変わるたびにカードが上下に動く（2026-12-09
+        # 「ガクガクしてパネルが動く」）。上寄せ・高さ固定にする。
+        'display:flex;align-items:flex-start;justify-content:center;'
+        'padding:min(9vh,72px) 20px 20px;">'
         f'{anim_css}'
         "<style>@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:"
         "wght@400;500;700;800&display=swap');"
         ".vb-load-card,.vb-load-card *{font-family:'Noto Sans JP',sans-serif!important}</style>"
         # 中止ボタン（画面下に固定）と重ならないよう、カードは下を空けて中でスクロール
-        '<div class="vb-load-card" style="margin:0 0 90px;max-height:calc(100vh - 130px);'
-        'overflow-y:auto;">'
+        '<div class="vb-load-card" style="margin:0;width:100%;box-sizing:border-box;'
+        'height:min(640px,calc(100vh - min(9vh,72px) - 110px));overflow-y:auto;">'
         '<div class="vb-load-title">レポートを作っています…</div>'
         f'<div class="vb-load-sub">{escape(subtitle)}</div>'
         + progress
@@ -370,9 +375,13 @@ def collect_card_html(rows: list, failed: list | None = None) -> str:
     return (
         '<div style="position:fixed;inset:0;z-index:2147483000;background:#F4F5F8;'
         "font-family:'Noto Sans JP',sans-serif;"
-        'display:flex;align-items:center;justify-content:center;padding:20px;">'
+        # 縦中央だと中身の行数が変わるたびにカードが上下に動く（2026-12-09
+        # 「ガクガクしてパネルが動く」）。上寄せ・高さ固定にする。
+        'display:flex;align-items:flex-start;justify-content:center;'
+        'padding:min(9vh,72px) 20px 20px;">'
         f'{anim_css}'
-        '<div class="vb-load-card" style="margin:0 0 90px;max-height:calc(100vh - 130px);overflow-y:auto;">'
+        '<div class="vb-load-card" style="margin:0;width:100%;box-sizing:border-box;'
+        'height:min(640px,calc(100vh - min(9vh,72px) - 110px));overflow-y:auto;">'
         '<div class="vb-load-title">レポートを作っています…</div>'
         '<div class="vb-load-sub">口コミを取得しています</div>'
         '<div style="margin:4px 0 16px;"><div style="display:flex;justify-content:space-between;'
