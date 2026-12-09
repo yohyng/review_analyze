@@ -103,7 +103,9 @@ def test_screen_never_offers_market_mode():
 
 def test_buttons_change_state_in_on_click():
     """`if st.button: ...; st.rerun()` だと押すたびに再描画が2回走る。"""
-    assert "st.rerun()" not in SCREEN
+    # 選ぶ・外す・分析するは on_click。st.rerun() が要るのは、発注（通信を伴うので
+    # on_click に入れない）・取り込み後の描き直し（fragment から）・自動で分析へ、の3つだけ
+    assert SCREEN.count("st.rerun()") <= 3
     assert SCREEN.count("on_click=") >= 5
 
 

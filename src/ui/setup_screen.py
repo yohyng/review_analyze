@@ -429,9 +429,8 @@ def render(conn, names: list[str]) -> None:
                 _html(card_html(_tc, size="l", estimate=_est))
                 st.button("×", key="vb_clear_target", on_click=_clear_target,
                           help="この施設を外す")
-            if not c.collected:
-                # 取得の判定・ログイン・進捗は、これまでの収集の道筋がそのまま出す
-                am._kz_collect_section(conn, target)
+            # 未取得でも、ここには取得の画面を出さない（2026-12-09 利用者の判断）。
+            # 取得はフッターの「口コミを取得して分析する」でまとめて行う。
 
     # ── 2 比べる施設 ─────────────────────────────────────────────── #
     _section("2", "比べる施設", NAVY, f"{len(peers)} / {fp.MAX_PEERS}")
@@ -448,6 +447,18 @@ def render(conn, names: list[str]) -> None:
                 _html(f'<div style="border:1.5px dashed #C9CDD6;border-radius:10px;'
                       f'height:{SLOT_H}px;display:flex;align-items:center;justify-content:center;'
                       f'font-size:12px;color:#8A90A0">空き</div>')
+
+    # 取得中なら進み具合（数秒ごとに自動で更新・取り込み）。枠のすぐ下に出す
+    # （サンプルの下だとスクロールしないと見えなかった）
+    chosen_all = ([target] if target else []) + peers
+    if any(st.session_state.get(f"an_kz_ongoing::{n}") for n in chosen_all):
+        _collect_panel(tuple(chosen_all))
+    # 取り込みが全部終わったら、そのまま分析へ（「口コミを取得して分析する」から来たとき）
+    if (st.session_state.get("an_collect_auto") and target and peers
+            and all(cards[n].collected for n in chosen_all)):
+        st.session_state.pop("an_collect_auto", None)
+        _run()
+        st.rerun()
 
     full = len(peers) >= fp.MAX_PEERS
     no_target = not target
@@ -480,12 +491,6 @@ def render(conn, names: list[str]) -> None:
     if pexts:
         _ext_grid(pexts, cols=2, key="p", on_pick=_pick_ext_peer, height=PEER_CARD_H,
                   disabled=no_target or full)
-
-    # 枠に入っている口コミ未取得の施設は、ここで取得する（取得の判定・進捗は
-    # 分析する施設と同じ道筋。取り込めても分析する施設は差し替えない）
-    for p in [p for p in peers if not cards[p].collected]:
-        with st.expander(f"「{p}」の口コミを取得する", expanded=True):
-            am._kz_collect_section(conn, p, role="peer")
 
     # ── 生成AIのキー（secrets に無いときだけ。省略すると文章が空欄になる）── #
     from src import llm
@@ -530,8 +535,121 @@ def render(conn, names: list[str]) -> None:
                     key="vb_dl", width="stretch", on_click="ignore",
                 )
         with f3:
-            st.button("分析する", key="vb_run", width="stretch",
-                      disabled=not ready, on_click=_run)
+            # 全部取得済みなら「分析する」。未取得があれば「口コミを取得して分析する」で
+            # まとめて発注し、取り込めたら自動で分析へ（2026-12-09）。
+            collecting = any(st.session_state.get(f"an_kz_ongoing::{n}") for n in chosen)
+            if not s["uncollected"]:
+                st.button("分析する", key="vb_run", width="stretch",
+                          disabled=not ready, on_click=_run)
+            elif collecting:
+                st.button("口コミを取得しています…", key="vb_run", width="stretch",
+                          disabled=True)
+            else:
+                left = _quota_left()
+                est = sum(int((st.session_state.get(f"an_ext::{n}") or {}).get("review_count") or 0)
+                          for n in s["uncollected"])
+                short = left is not None and est > left
+                if st.button("口コミを取得して分析する", key="vb_run", width="stretch",
+                             disabled=not (target and peers) or short):
+                    _order_all(s["uncollected"], target)
+                    st.rerun()
+                if short:
+                    _html(f'<div style="font-size:11px;color:{PINK}">今月の取得枠が足りません</div>')
+
+
+def _order_all(names: list, target: str | None) -> None:
+    """未取得の施設をまとめて KAIZODE に発注する（既にある収集は使い回す）。"""
+    from src import kaizode, places  # noqa: PLC0415
+    from src.ui import analysis_mode as am  # noqa: PLC0415
+    conn = data.get_conn()
+    key = am._resolve_kaizode_key()
+    if not key:
+        st.error("KAIZODE の API キーが未設定です（管理 → 施設と口コミ → KAIZODE から取得）。")
+        return
+    gkey = places.get_api_key()
+    failed = []
+    for n in names:
+        if st.session_state.get(f"an_kz_ongoing::{n}"):
+            continue
+        ext = st.session_state.get(f"an_ext::{n}") or {}
+        pid = ext.get("place_id") or ""
+        if not pid and gkey:
+            r = places.resolve(n, gkey)          # 名前だけの施設は Google で場所を確定
+            pid = r.place_id if r else ""
+        url = places.order_url(n, pid) if pid else kaizode.maps_search_url(n)
+        reuse = am._reusable(am._kz_probe(conn, key, n))   # 二重発注しない
+        dsid = reuse.get("dataset_id") if reuse else am._kz_order(conn, key, url, n)
+        if not dsid:
+            failed.append(n)
+            continue
+        if pid:
+            try:
+                from src import db  # noqa: PLC0415
+                db.set_place_id(conn, n, pid)
+            except Exception:
+                pass
+        st.session_state[f"an_kz_ongoing::{n}"] = {
+            "dataset_id": dsid, "facility_name": n,
+            "role": "target" if n == target else "peer"}
+    if failed:
+        st.session_state["an_collect_failed"] = failed
+    st.session_state["an_collect_auto"] = True
+
+
+@st.fragment(run_every="5s")
+def _collect_panel(names: tuple) -> None:
+    """取得中の施設の進み具合。完了したものはその場で取り込んで下ごしらえまで済ませる。"""
+    from src import kaizode, llm, precompute  # noqa: PLC0415
+    from src.ui import analysis_mode as am  # noqa: PLC0415
+    conn = data.get_conn()
+    key = am._resolve_kaizode_key()
+    client = kaizode.KaizodeClient(api_key=key)
+    rows, imported = [], False
+    for n in names:
+        og = st.session_state.get(f"an_kz_ongoing::{n}")
+        if not og:
+            continue
+        try:
+            ds = client.get_dataset(og["dataset_id"])
+            status = ds.get("status", 0)
+        except Exception as e:      # 一時的な失敗は次の更新でまた見る
+            rows.append((n, 0, f"状態を確認できません（{e}）", False))
+            continue
+        pct, label = am._status_to_progress(status)
+        if status == kaizode.STATUS_DONE:
+            try:
+                kaizode.sync_datasets(client, conn, dataset_id=og["dataset_id"],
+                                      log=lambda *_a: None)
+                precompute.run(conn, names=[n], api_key=llm.get_api_key(), log=lambda *_a: None)
+                st.session_state.pop(f"an_kz_ongoing::{n}", None)
+                data.clear_list_caches()
+                imported = True
+                label = "取り込みました"
+            except Exception as e:
+                label = f"取り込みに失敗しました（{e}）"
+        elif status == 40:
+            st.session_state.pop(f"an_kz_ongoing::{n}", None)
+            label = "収集に失敗しました"
+        rows.append((n, pct, label, status == 40))
+    failed = st.session_state.get("an_collect_failed") or []
+    body = "".join(
+        f'<div style="display:flex;align-items:center;gap:12px;padding:6px 0">'
+        f'<div style="flex:0 0 32%;font-size:13px;font-weight:700;white-space:nowrap;'
+        f'overflow:hidden;text-overflow:ellipsis">{escape(n)}</div>'
+        f'<div style="flex:1;height:8px;border-radius:999px;background:#EDEFF3;overflow:hidden">'
+        f'<div style="height:8px;width:{p}%;background:{"#C9CDD6" if bad else PINK}"></div></div>'
+        f'<div style="flex:0 0 22%;font-size:12px;color:{PINK if bad else SUB}">{escape(lb)}</div></div>'
+        for n, p, lb, bad in rows)
+    if failed:
+        body += (f'<div style="font-size:12px;color:{PINK};margin-top:4px">'
+                 f'発注できなかった施設：{escape("、".join(failed))}（上のエラーを確認してください）</div>')
+    _html(f'<div style="background:#fff;border:1px solid {LINE};border-radius:12px;padding:14px 16px;'
+          f'margin-top:8px"><div style="display:flex;align-items:center;gap:10px;font-weight:800;'
+          f'font-size:14px;margin-bottom:6px"><span class="vb-spin"></span>口コミを取得しています'
+          f'<span style="font-weight:400;font-size:12px;color:{SUB}">（数分かかります。終わると自動で分析に進みます）'
+          f'</span></div>{body}</div>')
+    if imported:
+        st.rerun()          # 画面全体を描き直して、カードを「取得済み」に
 
 
 def _quota_left():
