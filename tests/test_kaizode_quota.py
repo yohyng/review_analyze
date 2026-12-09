@@ -53,8 +53,8 @@ def _conn(tmp_path):
 # ── 既定値と保存 ─────────────────────────────────────────────────── #
 def test_default_limit_is_ten_thousand(tmp_path):
     conn = _conn(tmp_path)
-    assert kaizode.DEFAULT_MONTHLY_LIMIT == 10_000
-    assert kaizode.monthly_limit(conn) == 10_000
+    assert kaizode.DEFAULT_MONTHLY_LIMIT == 1_000_000
+    assert kaizode.monthly_limit(conn) == kaizode.DEFAULT_MONTHLY_LIMIT
 
 
 def test_limit_is_stored_in_the_app_database(tmp_path):
@@ -345,6 +345,7 @@ def test_remaining_pins_to_zero_after_a_big_import(tmp_path):
     帳簿は減らないので、その月はずっと残枠 0 で止まる。
     """
     conn = _conn(tmp_path)
+    kaizode.set_monthly_limit(conn, 10_000)        # 以前の既定で再現する
     kaizode.add_monthly_usage(conn, 32_497)
     assert kaizode.monthly_remaining(conn) == 0
     assert kaizode.get_monthly_usage(conn) == 32_497

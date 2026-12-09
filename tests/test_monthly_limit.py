@@ -23,8 +23,8 @@ def conn(tmp_path):
 # 既定値と設定
 # --------------------------------------------------------------------------- #
 def test_default_limit_is_ten_thousand_per_month(conn):
-    assert kaizode.DEFAULT_MONTHLY_LIMIT == 10_000
-    assert kaizode.monthly_limit(conn) == 10_000
+    assert kaizode.DEFAULT_MONTHLY_LIMIT == 1_000_000
+    assert kaizode.monthly_limit(conn) == kaizode.DEFAULT_MONTHLY_LIMIT
 
 
 def test_limit_can_be_changed_and_persists(conn, tmp_path):
@@ -53,7 +53,7 @@ def test_a_broken_setting_falls_back_to_the_default(conn):
 
 def test_limit_is_read_from_the_db_every_time(conn):
     """管理画面で変えた直後から効くこと（再起動が要る、にしない）。"""
-    assert kaizode.monthly_limit(conn) == 10_000
+    assert kaizode.monthly_limit(conn) == kaizode.DEFAULT_MONTHLY_LIMIT
     kaizode.set_monthly_limit(conn, 500)
     assert kaizode.monthly_limit(conn) == 500
 
@@ -66,7 +66,7 @@ def test_usage_accumulates_within_the_month(conn):
     kaizode.add_monthly_usage(conn, 120)
     kaizode.add_monthly_usage(conn, 80)
     assert kaizode.get_monthly_usage(conn) == 200
-    assert kaizode.monthly_remaining(conn) == 10_000 - 200
+    assert kaizode.monthly_remaining(conn) == kaizode.DEFAULT_MONTHLY_LIMIT - 200
 
 
 def test_usage_is_counted_per_month(conn):
@@ -75,7 +75,7 @@ def test_usage_is_counted_per_month(conn):
     assert kaizode.get_monthly_usage(conn, "2026-01") == 300
     assert kaizode.get_monthly_usage(conn, "2026-02") == 50
     # 月が変われば枠は戻る
-    assert kaizode.monthly_remaining(conn, "2026-02") == 10_000 - 50
+    assert kaizode.monthly_remaining(conn, "2026-02") == kaizode.DEFAULT_MONTHLY_LIMIT - 50
 
 
 def test_remaining_never_goes_negative(conn):

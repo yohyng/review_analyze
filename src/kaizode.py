@@ -32,7 +32,12 @@ DEFAULT_BASE_URL = "https://kaizode-v2.scorobo.ai/api/v1"
 #
 # 実効値は DB の app_setting（キー SETTING_MONTHLY_LIMIT）から読む。
 # 管理画面から変えられ、デプロイし直しても消えない。未設定ならこの既定値。
-DEFAULT_MONTHLY_LIMIT = 10_000
+# 2026-12-09：上限での制限はしない（使う側が KAIZODE の契約枠をよく知っているため。
+# 利用者の判断）。既定を上限いっぱいにして実質止めない。代わりに、1万件以上を
+# 新規取得するときは画面で確認を出す（LARGE_FETCH_WARN）。
+DEFAULT_MONTHLY_LIMIT = 1_000_000
+# これ以上の新規取得は、押す前に確認を出す（件数の見込みは Google の口コミ数から）
+LARGE_FETCH_WARN = 10_000
 SETTING_MONTHLY_LIMIT = "kaizode_monthly_limit"
 
 # 上限として受け付ける範囲。0 にすると新規取得を止められる。

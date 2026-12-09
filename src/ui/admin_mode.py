@@ -1773,6 +1773,27 @@ def render():
         except Exception as _e:
             st.warning(f"KAIZODE の使用状況を読めませんでした：{_e}")
 
+        # KAIZODE の画面（右上の「レビュー残量」）の数字に合わせる。
+        #   アプリ側の帳簿は取り込んだ件数を数えているだけなので、KAIZODE の管理画面で
+        #   直接取得した分や、契約枠の変更とはズレる（2026-12-09）。
+        with st.expander("KAIZODE の画面の数字に合わせる", expanded=False):
+            st.caption("KAIZODE の管理画面右上「レビュー残量」を開いたときの "
+                       "「レビュー 使用済み / 上限」をそのまま入れてください。")
+            _u1, _u2 = st.columns(2)
+            _new_used = _u1.number_input("使用済み（件）", min_value=0, step=1000,
+                                         value=int(kaizode.get_monthly_usage(conn)),
+                                         key="kz_sync_used")
+            _new_lim = _u2.number_input("上限（件）", min_value=0, step=10000,
+                                        max_value=kaizode.MONTHLY_LIMIT_MAX,
+                                        value=int(kaizode.monthly_limit(conn)),
+                                        key="kz_sync_lim")
+            if st.button("この数字に合わせる", key="kz_sync_btn", type="primary"):
+                kaizode.set_monthly_limit(conn, int(_new_lim))
+                kaizode.set_monthly_usage(conn, int(_new_used))
+                st.success(f"使用済み {int(_new_used):,} / 上限 {int(_new_lim):,} 件にしました"
+                           f"（残り {max(int(_new_lim) - int(_new_used), 0):,} 件）。")
+                st.rerun()
+
         # Google Places
         st.subheader("Google Places（施設の検索・写真）")
         _pus = _pu.usage(conn)

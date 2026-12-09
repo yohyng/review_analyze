@@ -106,6 +106,7 @@ CSS = f"""
   border-top:1px solid {LINE};box-shadow:0 -4px 16px rgba(20,30,40,.06);padding:12px 24px}}
 .st-key-vb_footer > div{{max-width:1440px;margin:0 auto}}
 /* 画面の中の主ボタン（取得する等）も旧画面の紫ではなくピンクに揃える */
+[role="dialog"] [data-testid="stBaseButton-primary"],
 [data-testid="stMainBlockContainer"] [data-testid="stBaseButton-primary"]{{
   background:{PINK}!important;border-color:{PINK}!important;box-shadow:none!important}}
 .st-key-vb_run button{{background:{PINK}!important;border-color:{PINK}!important;min-height:48px}}
@@ -497,6 +498,10 @@ def render(conn, names: list[str]) -> None:
     # ── フッター ─────────────────────────────────────────────────── #
     s = fp.summary(cards, target, peers)
     ready = bool(target) and bool(peers) and not s["uncollected"]
+    chosen = ([target] if target else []) + peers
+    collected = [n for n in chosen if cards[n].collected]
+    collecting = any(st.session_state.get(f"an_kz_ongoing::{n}") for n in chosen)
+    est = _fetch_estimate(s["uncollected"])
     with st.container(key="vb_footer"):
         f1, f2, f3 = st.columns([3, 1.3, 1.3])
         with f1:
@@ -505,23 +510,23 @@ def render(conn, names: list[str]) -> None:
             if s["uncollected"]:
                 note = (f'<div style="font-size:12px;color:{PINK};margin-top:2px">'
                         f'口コミ未取得：{escape("、".join(s["uncollected"]))}</div>')
-                # 新規取得の見込みと今月の残り枠はここに出す（取得の判定カードからは外した）
-                est = sum(int((st.session_state.get(f"an_ext::{n}") or {}).get("review_count") or 0)
-                          for n in s["uncollected"])
-                left = _quota_left()
+                # 上限での制限はしない（2026-12-09）。見込みだけ出す
                 fetch = (f'　新規取得 <b style="font-size:18px;color:{INK}">'
                          f'{("約" + format(est, ",")) if est else "—"}</b> 件'
-                         f'（{len(s["uncollected"])}施設'
-                         + (f'・今月の取得枠 残り {left:,} 件' if left is not None else "")
-                         + '）')
+                         f'（{len(s["uncollected"])}施設）')
             _html(f'<div style="font-size:13px;color:{SUB};padding-top:6px">'
                   f'施設 <b style="font-size:18px;color:{INK}">{s["facilities"]}</b>'
                   f'　口コミ合計 <b style="font-size:18px;color:{INK}">{s["reviews"]:,}</b> 件'
                   f'{fetch}</div>{note}')
-        chosen = ([target] if target else []) + peers
-        collected = [n for n in chosen if cards[n].collected]
         with f2:
-            if collected:
+            if s["uncollected"]:
+                # 未取得があれば、取得してからダウンロードできるようにする
+                if st.button("口コミを取得しています…" if collecting
+                             else "口コミを取得してダウンロード",
+                             key="vb_dl_fetch", width="stretch",
+                             disabled=collecting or not chosen):
+                    _go_fetch(s["uncollected"], target, est, then_run=False)
+            elif collected:
                 st.download_button(
                     "口コミだけをダウンロード",
                     data=_csv_cached(tuple(collected), sum(cards[n].count for n in collected)),
@@ -530,28 +535,58 @@ def render(conn, names: list[str]) -> None:
                 )
         with f3:
             # 全部取得済みなら「分析する」。未取得があれば「口コミを取得して分析する」で
-            # まとめて発注し、取り込めたら自動で分析へ（2026-12-09）。
-            collecting = any(st.session_state.get(f"an_kz_ongoing::{n}") for n in chosen)
+            # まとめて発注し、分析中の画面で取り込みを待って分析へ（2026-12-09）。
             if not s["uncollected"]:
                 st.button("分析する", key="vb_run", width="stretch",
                           disabled=not ready, on_click=_run)
             elif collecting:
                 st.button("口コミを取得しています…", key="vb_run", width="stretch",
                           disabled=True)
-            else:
-                left = _quota_left()
-                est = sum(int((st.session_state.get(f"an_ext::{n}") or {}).get("review_count") or 0)
-                          for n in s["uncollected"])
-                short = left is not None and est > left
-                if st.button("口コミを取得して分析する", key="vb_run", width="stretch",
-                             disabled=not (target and peers) or short):
-                    _order_all(s["uncollected"], target)
-                    if not st.session_state.get("an_collect_failed"):
-                        # 取得の進み具合も分析中の画面に出す（2026-12-09）
-                        _run()
-                    st.rerun()
-                if short:
-                    _html(f'<div style="font-size:11px;color:{PINK}">今月の取得枠が足りません</div>')
+            elif st.button("口コミを取得して分析する", key="vb_run", width="stretch",
+                           disabled=not (target and peers)):
+                _go_fetch(s["uncollected"], target, est, then_run=True)
+
+
+def _fetch_estimate(names: list) -> int:
+    """新規取得の見込み件数（Google の口コミ数から。分からない施設は 0 として数える）。"""
+    return sum(int((st.session_state.get(f"an_ext::{n}") or {}).get("review_count") or 0)
+               for n in names)
+
+
+def _start_fetch(names: list, target, then_run: bool) -> None:
+    _order_all(names, target)
+    if then_run and not st.session_state.get("an_collect_failed"):
+        _run()          # 取得の進み具合は分析中の画面に出す
+    st.rerun()
+
+
+def _go_fetch(names: list, target, est: int, *, then_run: bool) -> None:
+    """取得を始める。新規取得が1万件以上なら、押したあとに確認を出す（2026-12-09）。
+
+    上限での制限はしない（使う側が契約枠を知っている）が、桁を間違えて大量に
+    取ってしまうのは防ぎたい。
+    """
+    from src import kaizode  # noqa: PLC0415
+    if est >= kaizode.LARGE_FETCH_WARN:
+        _confirm_large(names, target, est, then_run)
+    else:
+        _start_fetch(names, target, then_run)
+
+
+@st.dialog("口コミをたくさん新規取得します")
+def _confirm_large(names: list, target, est: int, then_run: bool) -> None:
+    from src import kaizode  # noqa: PLC0415
+    _html(f'<div style="font-size:15px;line-height:1.7">新規取得の見込みは '
+          f'<b style="font-size:22px;color:{PINK}">約{est:,} 件</b> です'
+          f'（{len(names)}施設）。<br>{kaizode.LARGE_FETCH_WARN:,} 件を超えるので、'
+          'KAIZODE の契約枠に余裕があるか確認してから進めてください。</div>'
+          f'<div style="font-size:12px;color:{SUB};margin:8px 0 4px">'
+          f'{escape("、".join(names))}</div>')
+    c1, c2 = st.columns(2)
+    if c1.button("やめる", key="vb_large_no", width="stretch"):
+        st.rerun()
+    if c2.button("取得する", key="vb_large_yes", type="primary", width="stretch"):
+        _start_fetch(names, target, then_run)
 
 
 def _order_all(names: list, target: str | None) -> None:

@@ -104,8 +104,9 @@ def test_screen_never_offers_market_mode():
 def test_buttons_change_state_in_on_click():
     """`if st.button: ...; st.rerun()` だと押すたびに再描画が2回走る。"""
     # 選ぶ・外す・分析するは on_click。st.rerun() が要るのは、発注（通信を伴うので
-    # on_click に入れない）・取り込み後の描き直し（fragment から）・自動で分析へ、の3つだけ
-    assert SCREEN.count("st.rerun()") <= 3
+    # on_click に入れない）・取り込み後の描き直し（fragment から）・自動で分析へ・
+    # 大量取得の確認画面を閉じる、の4つだけ
+    assert SCREEN.count("st.rerun()") <= 4
     assert SCREEN.count("on_click=") >= 5
 
 
@@ -177,3 +178,16 @@ def test_order_url_uses_the_search_form_with_place_id():
     assert u.startswith("https://www.google.com/maps/search/?api=1&query=")
     assert u.endswith("&query_place_id=ChIJabc")
     assert "cid=" not in u
+
+
+def test_large_fetch_asks_before_ordering(monkeypatch):
+    """上限での制限はしないが、1万件以上の新規取得は押したあとに確認を出す（2026-12-09）。"""
+    from src import kaizode
+    from src.ui import setup_screen as ss
+    calls = []
+    monkeypatch.setattr(ss, "_confirm_large", lambda *a: calls.append("confirm"))
+    monkeypatch.setattr(ss, "_start_fetch", lambda *a: calls.append("start"))
+    ss._go_fetch(["A"], "A", kaizode.LARGE_FETCH_WARN, then_run=True)
+    ss._go_fetch(["A"], "A", kaizode.LARGE_FETCH_WARN - 1, then_run=True)
+    assert calls == ["confirm", "start"]
+    assert kaizode.DEFAULT_MONTHLY_LIMIT >= 1_000_000      # 実質止めない
