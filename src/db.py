@@ -1188,6 +1188,30 @@ def delete_facility(conn: sqlite3.Connection, facility_id: int) -> None:
     conn.commit()
 
 
+def empty_facilities(conn) -> list[tuple[int, str]]:
+    """口コミが1件も無い施設（名前だけ登録されたもの）。[(id, 名前), ...]"""
+    rows = conn.execute(
+        "SELECT f.id, f.name FROM facility f LEFT JOIN review r ON r.facility_id = f.id "
+        "GROUP BY f.id, f.name HAVING COUNT(r.id) = 0 ORDER BY f.name").fetchall()
+    return [(r[0], r[1]) for r in rows]
+
+
+def delete_empty_facilities(conn) -> int:
+    """口コミ0件の施設をまとめて消す。消した数を返す。
+
+    画面案を試したときなどに名前だけ登録された施設が、検索の候補に
+    「未取得」として残り続ける（2026-12-09）。口コミが無いので失うものは無い。
+    KAIZODE で取得中の施設を消しても、取り込み時に名前で作り直される。
+    """
+    rows = empty_facilities(conn)
+    for fid, _ in rows:
+        conn.execute("DELETE FROM score WHERE facility_id = ?", (fid,))
+        conn.execute("DELETE FROM facility WHERE id = ?", (fid,))
+    if rows:
+        conn.commit()
+    return len(rows)
+
+
 def facility_stats(conn: sqlite3.Connection, facility_name: str) -> dict | None:
     """Rich stats for the 施設を選ぶ overview card. Returns None if not found."""
     row = conn.execute(

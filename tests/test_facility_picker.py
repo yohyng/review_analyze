@@ -154,3 +154,14 @@ def test_external_candidates_merge_kaizode_and_google_without_duplicates():
 def test_region_only_queries_ask_google_for_facilities():
     assert fp.google_query("福井") == "福井 観光 施設"
     assert fp.google_query("福井 博物館") == "福井 博物館"
+
+
+def test_empty_facilities_can_be_deleted_in_bulk():
+    """名前だけ登録された施設が「未取得」の候補に残り続けた（2026-12-09）。"""
+    c = _conn()
+    _fac(c, "取得済み館", "", [(4, "2025-01-01", "x")])
+    _fac(c, "名前だけ館")
+    assert [n for _, n in db.empty_facilities(c)] == ["名前だけ館"]
+    assert db.delete_empty_facilities(c) == 1
+    names = [r[0] for r in c.execute("SELECT name FROM facility")]
+    assert names == ["取得済み館"]

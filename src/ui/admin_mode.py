@@ -147,6 +147,30 @@ def render():
                 hide_index=True,
             )
 
+            # 口コミ0件（名前だけ登録された）施設をまとめて消す（2026-12-09）
+            _empty = db.empty_facilities(conn)
+            if _empty:
+                st.divider()
+                st.subheader(f"口コミ0件の施設（{len(_empty)} 件）")
+                st.caption("名前だけ登録され、口コミが1件も無い施設です。画面を試したときの"
+                           "登録などが検索の候補に「口コミ未取得」として残ります。")
+                st.write("、".join(n for _, n in _empty))
+                if st.session_state.get("del_empty_confirm"):
+                    st.warning(f"上の {len(_empty)} 施設を削除します（口コミは無いので失うデータはありません）。")
+                    _ec1, _ec2 = st.columns(2)
+                    if _ec1.button("⚠️ はい、まとめて削除する", type="primary", key="del_empty_yes"):
+                        _n = db.delete_empty_facilities(conn)
+                        data.clear_list_caches()
+                        st.session_state.pop("del_empty_confirm", None)
+                        st.success(f"{_n} 施設を削除しました。")
+                        st.rerun()
+                    if _ec2.button("キャンセル", key="del_empty_no"):
+                        st.session_state.pop("del_empty_confirm", None)
+                        st.rerun()
+                elif st.button("🗑️ 口コミ0件の施設をまとめて削除", key="del_empty_btn"):
+                    st.session_state["del_empty_confirm"] = True
+                    st.rerun()
+
             st.divider()
             st.subheader("施設の操作")
             _del_names = [f["施設名"] for f in overview]
