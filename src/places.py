@@ -248,6 +248,20 @@ def maps_url(place_id: str) -> str:
     return f"https://www.google.com/maps/place/?q=place_id:{place_id}" if place_id else ""
 
 
+def order_url(name: str, place_id: str = "") -> str:
+    """KAIZODE に発注するときの Google マップ URL。
+
+    KAIZODE で実績があるのは検索 URL（/maps/search/?api=1&query=施設名）。
+    Places の googleMapsUri（maps.google.com/?cid=…）をそのまま渡したら
+    「422 入力内容を確認してください」で断られた（2026-12-09）。
+    同じ検索 URL に query_place_id（Google 公式の Maps URLs の引数）を足して、
+    形式は変えずに施設を1件に指す。
+    """
+    from urllib.parse import quote  # noqa: PLC0415
+    u = f"https://www.google.com/maps/search/?api=1&query={quote((name or '').strip())}"
+    return u + (f"&query_place_id={quote(place_id)}" if place_id else "")
+
+
 @dataclass
 class Resolved:
     """施設名から引き当てた Google 上の1件。"""

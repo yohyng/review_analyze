@@ -128,7 +128,13 @@ class KaizodeClient:
                 continue
             if resp.status_code >= 400:
                 try:
-                    msg = resp.json().get("message", "")
+                    body = resp.json()
+                    msg = body.get("message", "")
+                    # 422 などは項目ごとの理由が別の欄に入る。message だけだと
+                    # 「入力内容を確認してください」しか出ず、何が悪いか分からなかった。
+                    det = body.get("errors") or body.get("detail") or body.get("details")
+                    if det:
+                        msg = f"{msg} 詳細: {str(det)[:300]}"
                 except Exception:
                     msg = resp.text[:200]
                 raise KaizodeError(f"KAIZODE {resp.status_code}: {msg} ({method} {path})")

@@ -165,3 +165,13 @@ def test_empty_facilities_can_be_deleted_in_bulk():
     assert db.delete_empty_facilities(c) == 1
     names = [r[0] for r in c.execute("SELECT name FROM facility")]
     assert names == ["取得済み館"]
+
+
+def test_order_url_uses_the_search_form_with_place_id():
+    """KAIZODE は googleMapsUri（?cid=）を 422 で断った（2026-12-09）。実績のある
+    検索 URL の形に query_place_id を足す。"""
+    from src import places
+    u = places.order_url("鈴木大拙館", "ChIJabc")
+    assert u.startswith("https://www.google.com/maps/search/?api=1&query=")
+    assert u.endswith("&query_place_id=ChIJabc")
+    assert "cid=" not in u

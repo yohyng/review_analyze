@@ -395,7 +395,7 @@ def _kz_collect_section(conn, query: str, role: str = "target") -> None:
         st.session_state[f"an_kz_place::{_facility_name}"] = {
             "place_id": _ext["place_id"], "name": _ext.get("name") or query,
             "address": _ext.get("address") or "",
-            "url": _ext.get("maps_url") or places.maps_url(_ext["place_id"])}
+            "url": places.order_url(_ext.get("name") or query, _ext["place_id"])}
     if not _typed_url:
         _gkey = places.get_api_key()
         _rkey = f"an_kz_place::{_facility_name}"
@@ -423,6 +423,10 @@ def _kz_collect_section(conn, query: str, role: str = "target") -> None:
     # 発注に使う URL を決める（貼られた URL > place_id > 名前で検索）
     if _typed_url:
         _maps_url = _inp
+    elif _resolved and _resolved.get("place_id"):
+        # KAIZODE が受け付ける検索 URL の形に place_id を足す（places.order_url）
+        _maps_url = places.order_url(_resolved.get("name") or _facility_name,
+                                     _resolved["place_id"])
     elif _resolved and _resolved.get("url"):
         _maps_url = _resolved["url"]
     else:
