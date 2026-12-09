@@ -130,3 +130,27 @@ def test_style_only_blocks_take_no_gap():
     """<style> だけの要素が16pxずつ隙間を取り、ヘッダーの上が空いていた。"""
     app = Path("app.py").read_text(encoding="utf-8")
     assert "style:only-child){display:none}" in app
+
+
+def test_external_candidates_merge_kaizode_and_google_without_duplicates():
+    """「福井」で DB の1件しか出なかった（2026-12-09）。KAIZODE（発注済み）と
+    Google（新規）も候補に出す。DB にある施設・重複は出さない。"""
+    c = _conn()
+    _fac(c, "福井県立恐竜博物館", "", [(5, "2025-08-01", "x")])
+    cards = fp.load_cards(c)
+    ds = [{"dataset_name": "福井県立若狭歴史博物館", "urls": [{"review_count": 520}]}]
+    g = [{"name": "福井県立恐竜博物館", "review_count": 14000},           # DB にある
+         {"name": "福井市美術館", "review_count": 800, "rating": 4.1,
+          "address": "日本、〒918-8004 福井県福井市西木田3丁目8-1", "place_id": "p2",
+          "maps_uri": "https://maps/p2"},
+         {"name": "福井県立若狭歴史博物館", "review_count": 600}]         # KAIZODE と重複
+    ex = fp.external_candidates("福井", cards, ds, g)
+    assert [(e.name, e.source) for e in ex] == [
+        ("福井県立若狭歴史博物館", "kaizode"), ("福井市美術館", "google")]
+    assert ex[0].count_label == "約520"
+    assert ex[1].area == "福井県福井市" and ex[1].maps_url == "https://maps/p2"
+
+
+def test_region_only_queries_ask_google_for_facilities():
+    assert fp.google_query("福井") == "福井 観光 施設"
+    assert fp.google_query("福井 博物館") == "福井 博物館"

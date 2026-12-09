@@ -150,3 +150,84 @@ def reviews_csv(conn, names: list[str]) -> bytes:
         for r in rows:
             w.writerow(["" if v is None else v for v in r])
     return ("﻿" + buf.getvalue()).encode("utf-8")
+
+
+# ── 口コミ未取得の候補（KAIZODE の発注済み・Google マップ）─────────────── #
+#   2026-12-09：「福井」と入れても DB にある1件しか出なかった。DB に無い施設は
+#   KAIZODE のデータセット一覧（無料）と Google Places の検索から候補を出す。
+
+@dataclass(frozen=True)
+class External:
+    name: str
+    source: str                     # "kaizode"（発注済み）/ "google"（新規）
+    review_count: int | None = None  # Google の総口コミ数 or KAIZODE の保存件数
+    rating: float | None = None
+    address: str = ""
+    place_id: str = ""
+    maps_url: str = ""
+
+    @property
+    def count_label(self) -> str:
+        return f"約{self.review_count:,}" if self.review_count else "—"
+
+    @property
+    def rating_label(self) -> str:
+        return f"{self.rating:.1f}" if self.rating else "—"
+
+    @property
+    def area(self) -> str:
+        """住所から都道府県＋市区町村だけ（同名の別施設を見分ける最小限）。"""
+        import re as _re
+        a = _re.sub(r"^日本、?\s*", "", self.address or "")
+        a = _re.sub(r"^〒?\d{3}-?\d{4}\s*", "", a)
+        m = _re.match(r"(.+?[都道府県])(.+?[市区町村郡])", a)
+        return (m.group(1) + m.group(2)) if m else a[:12]
+
+
+# 地名だけ（「福井」「名古屋」）で探したときは、駅や市役所ではなく施設が
+# 出るように言葉を足す。施設を表す語が入っていればそのまま。
+_FACILITY_WORDS = ("館", "園", "パーク", "ミュージアム", "センター", "施設", "モール",
+                   "ランド", "ワールド", "ホール", "劇場", "城", "寺", "神社", "公園",
+                   "museum", "park", "zoo")
+
+
+def google_query(q: str) -> str:
+    q = " ".join((q or "").split())
+    if any(w in q.lower() for w in _FACILITY_WORDS):
+        return q
+    return f"{q} 観光 施設"
+
+
+def external_candidates(query: str, cards: dict, datasets: list, google: list,
+                        exclude=(), n: int = 9) -> list[External]:
+    """DB に無い候補を、KAIZODE（発注済み）→ Google（新規）の順に返す。
+
+    datasets: KAIZODE の list_datasets() の要素。google: places.Candidate を
+    dict にしたもの。DB にある施設・同じ名前の重複は除く。
+    """
+    from . import kaizode  # noqa: PLC0415
+
+    known = {search._normalize(n) for n in list(cards) + list(exclude)}
+    out: list[External] = []
+    seen: set[str] = set(known)
+
+    kz_names = {(d.get("dataset_name") or "").strip(): d for d in datasets or []}
+    for nm in search.search(query, [k for k in kz_names if k], n=n):
+        key = search._normalize(nm)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(External(name=nm, source="kaizode",
+                            review_count=kaizode.saved_count(kz_names[nm])))
+
+    for g in google or []:
+        nm = (g.get("name") or "").strip()
+        key = search._normalize(nm)
+        if not nm or key in seen or any(key in s or s in key for s in seen if len(s) >= 4):
+            continue
+        seen.add(key)
+        out.append(External(name=nm, source="google", review_count=g.get("review_count"),
+                            rating=g.get("rating"), address=g.get("address") or "",
+                            place_id=g.get("place_id") or "",
+                            maps_url=g.get("maps_uri") or g.get("maps_url") or ""))
+    return out[:n]

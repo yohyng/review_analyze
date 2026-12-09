@@ -319,7 +319,7 @@ def _kz_progress_tracker(conn, key: str, dataset_id: str, facility_name: str, qu
         # 完了時は分析画面へ切り替えるため、ここだけはページ全体を rerun する
         if _kz_pull(conn, key, query):
             return
-        if st.button("⬇️ 取り込みを再度試す", key="an_kz_retry_import", width="stretch"):
+        if st.button("⬇️ 取り込みを再度試す", key=f"an_kz_retry_import::{query}", width="stretch"):
             _kz_pull(conn, key, query)
         return
 
@@ -333,13 +333,13 @@ def _kz_progress_tracker(conn, key: str, dataset_id: str, facility_name: str, qu
     # 初回描画直後にクリックされると例外になるため、素直に通常rerunにする
     # （自動更新（3秒毎）は run_every 側が fragment scope で滑らかに処理する）。
     _html("<div style='height:6px'></div>")
-    if st.button("🔄 今すぐ確認", key="an_kz_check_now", width="stretch"):
+    if st.button("🔄 今すぐ確認", key=f"an_kz_check_now::{query}", width="stretch"):
         st.rerun()
 
 
 
 
-def _kz_collect_section(conn, query: str) -> None:
+def _kz_collect_section(conn, query: str, role: str = "target") -> None:
     """KAIZODE 収集フロー（シンプル UI）。
 
     STEP 1: URL/施設名入力 → STEP 2: 進捗中 → STEP 3: 自動インポート
@@ -394,6 +394,14 @@ def _kz_collect_section(conn, query: str) -> None:
     #   検索URL（/maps/search/?query=名前）だと同名の別施設を拾いうる。
     #   KAIZODE は1発注ぶんの収集枠を消費するので、狙った施設を指したい。
     _resolved = None
+    # 施設選択画面で Google の候補から選んだ施設は、場所（place_id・URL）と
+    # 口コミ件数が分かっている。ここで Google に問い合わせ直さない（課金が二重になる）。
+    _ext = st.session_state.get(f"an_ext::{query}") or {}
+    if _ext.get("place_id") and f"an_kz_place::{_facility_name}" not in st.session_state:
+        st.session_state[f"an_kz_place::{_facility_name}"] = {
+            "place_id": _ext["place_id"], "name": _ext.get("name") or query,
+            "address": _ext.get("address") or "",
+            "url": _ext.get("maps_url") or places.maps_url(_ext["place_id"])}
     if not _typed_url:
         _gkey = places.get_api_key()
         _rkey = f"an_kz_place::{_facility_name}"
@@ -433,7 +441,9 @@ def _kz_collect_section(conn, query: str) -> None:
         facility=_disp,
         # URL を貼られたときは、その URL が1件を指している（作り直さない）
         place_id=((_resolved or {}).get("place_id") or ("url" if _typed_url else "")),
-        review_count=None,      # resolve は件数を返さない（安い SKU のため）
+        # resolve は件数を返さない（安い SKU のため）。Google の候補から選んだ
+        # ときだけ、その件数を「取得できそうな件数」の目安に使う。
+        review_count=(_ext.get("review_count") if _ext else None),
         remaining=kaizode.monthly_remaining(conn),
         limit=kaizode.monthly_limit(conn),
         already=onboard._review_count(conn, _facility_name),
@@ -443,12 +453,14 @@ def _kz_collect_section(conn, query: str) -> None:
     _html(_judgement_card(_pf, _probe, _disp,
                           "" if _addr == "(情報なし)" else _addr))
 
+    # key は施設ごとに分ける（比べる施設が複数あると同じ key が並んで落ちる）
     if _pf.blocked:
         st.button("枠が足りません", disabled=True, width="stretch",
-                  key="an_kz_order_blocked")
-    elif st.button(_go_label("target", _reuse) if _reuse
-                   else "この条件で取得して分析する",
-                   key="an_kz_order", type="primary", width="stretch"):
+                  key=f"an_kz_order_blocked::{query}")
+    elif st.button(_go_label(role, _reuse) if _reuse
+                   else ("この条件で取得して分析する" if role == "target"
+                         else "この施設の口コミを取得する"),
+                   key=f"an_kz_order::{query}", type="primary", width="stretch"):
         # 既存の収集があれば発注しない（二重発注を避ける）
         _dsid = (_reuse.get("dataset_id") if _reuse
                  else _kz_order(conn, key, _maps_url, _facility_name))
@@ -459,9 +471,12 @@ def _kz_collect_section(conn, query: str) -> None:
             st.session_state[_ongoing_key] = {
                 "dataset_id": _dsid,
                 "facility_name": _facility_name,
+                # 比べる施設として取得したときは、取り込めても分析する施設を
+                # 差し替えない（_kz_pull が見る）
+                "role": role,
             }
             st.rerun()
-    _refresh_controls(key, _facility_name, _probe, _reuse, "section")
+    _refresh_controls(key, _facility_name, _probe, _reuse, f"section::{query}")
 
 
 def _peer_add_panel(conn, names: list, target: str, selected: list) -> None:

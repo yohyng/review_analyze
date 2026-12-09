@@ -89,6 +89,9 @@ CSS = f"""
 .st-key-vb_footer{{position:fixed;left:0;right:0;bottom:0;z-index:50;background:#fff;
   border-top:1px solid {LINE};box-shadow:0 -4px 16px rgba(20,30,40,.06);padding:12px 24px}}
 .st-key-vb_footer > div{{max-width:1440px;margin:0 auto}}
+/* 画面の中の主ボタン（取得する等）も旧画面の紫ではなくピンクに揃える */
+[data-testid="stMainBlockContainer"] [data-testid="stBaseButton-primary"]{{
+  background:{PINK}!important;border-color:{PINK}!important;box-shadow:none!important}}
 .st-key-vb_run button{{background:{PINK}!important;border-color:{PINK}!important;min-height:48px}}
 .st-key-vb_run button p{{color:#fff!important;font-weight:800!important;font-size:16px!important}}
 .st-key-vb_dl button p{{color:{NAVY}!important;font-weight:700!important;font-size:15px!important}}
@@ -142,7 +145,8 @@ def _badge(c: fp.Card) -> str:
     return '<span class="vb-badge can">口コミ未取得</span>'
 
 
-def card_html(c: fp.Card, *, size: str = "m", height: int | None = None) -> str:
+def card_html(c: fp.Card, *, size: str = "m", height: int | None = None,
+              estimate: int | None = None) -> str:
     """候補カード（m）・選んだカード（l）・2 の枠のカード（s）の中身。"""
     h = f"height:{height}px;overflow:hidden;" if height else ""
     def stat(k, v, fs):
@@ -162,11 +166,14 @@ def card_html(c: fp.Card, *, size: str = "m", height: int | None = None) -> str:
                 f'<div style="font-size:11px;font-weight:700">{escape(c.period_label)}</div></div>'
                 '</div></div>')
     if size == "l":
+        cnt = (stat("口コミ", f"約{estimate:,}", 24)[:-6]
+               + f'<div style="font-size:11px;color:{SUB}">取得前の見込み</div></div>'
+               if estimate else stat("口コミ", c.count_label, 24))
         return (f'<div class="vb-card" style="border:2px solid {PINK};padding:18px 22px">'
                 f'<div style="padding-right:40px">{_badge(c)}'
                 f'<div class="vb-name" style="font-size:22px;margin-top:6px">{escape(c.name)}</div></div>'
                 f'<div class="vb-stats" style="gap:32px;border-top:1px solid #EDEFF3;padding-top:12px">'
-                + stat("口コミ", c.count_label, 24) + stat("平均★", c.rating_label, 24) + period
+                + cnt + stat("平均★", c.rating_label, 24) + period
                 + '</div></div>')
     return (f'<div class="vb-card" style="{h}">'
             '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
@@ -201,6 +208,112 @@ def _pick_grid(cards: dict, names: list[str], *, cols: int, key: str, on_pick,
                               help=None, width="stretch")
 
 
+# ── 口コミ未取得の候補（KAIZODE の発注済み・Google マップ）──────────── #
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _kz_datasets(api_key: str) -> list:
+    """KAIZODE のデータセット一覧（無料）。5分ごとに取り直す。"""
+    from src import kaizode  # noqa: PLC0415
+    try:
+        return kaizode.KaizodeClient(api_key=api_key).list_datasets()
+    except Exception:
+        return []
+
+
+@st.cache_data(ttl=1800, show_spinner=False, max_entries=64)
+def _google(query: str, api_key: str) -> list:
+    """Google Places で施設を探す（Enter を押したときだけ・同じ言葉は30分覚える）。
+
+    件数と★も取る（Text Search の上の SKU。月1,000回まで無料、以降は1,000回
+    あたり約$35）。件数は「取得できそうな口コミの数」の目安として出す。
+    """
+    from dataclasses import asdict  # noqa: PLC0415
+
+    from src import places  # noqa: PLC0415
+    try:
+        return [asdict(c) | {"maps_url": c.maps_url}
+                for c in places.search_candidates(fp.google_query(query), api_key, limit=10)]
+    except Exception:
+        return []
+
+
+def _externals(query: str, cards: dict, exclude=()) -> list:
+    """DB に無い候補（KAIZODE → Google の順）。キーが無い方は飛ばす。"""
+    from src import places  # noqa: PLC0415
+    from src.ui import analysis_mode as am  # noqa: PLC0415
+    kz = am._resolve_kaizode_key()
+    gk = places.get_api_key()
+    return fp.external_candidates(
+        query, cards,
+        _kz_datasets(kz) if kz else [],
+        _google(query, gk) if gk else [],
+        exclude=exclude)
+
+
+def _register(e: fp.External) -> str:
+    """候補を施設として登録し（口コミ0件）、Google の場所と件数を覚えておく。
+
+    場所（place_id・URL）は取得の発注に使う。件数は取得前の見込みに使う。
+    いずれも session_state だけで、DB には place_id 以外を保存しない（Google の規約）。
+    """
+    from dataclasses import asdict  # noqa: PLC0415
+
+    from src import db  # noqa: PLC0415
+    conn = data.get_conn()
+    db.upsert_facility(conn, e.name)
+    if e.place_id:
+        try:
+            db.set_place_id(conn, e.name, e.place_id)
+        except Exception:
+            pass
+    st.session_state[f"an_ext::{e.name}"] = asdict(e)
+    data.clear_list_caches()
+    return e.name
+
+
+def _pick_ext_target(e: fp.External) -> None:
+    _pick_target(_register(e))
+
+
+def _pick_ext_peer(e: fp.External) -> None:
+    _add_peer(_register(e))
+
+
+def ext_card_html(e: fp.External, height: int | None = None) -> str:
+    """まだ口コミを取得していない候補のカード。件数は「取得前の見込み」。"""
+    h = f"height:{height}px;overflow:hidden;" if height else ""
+    src = "KAIZODE に発注済み" if e.source == "kaizode" else "Google マップ"
+    area = (f'<div style="font-size:12px;color:{SUB};margin-top:2px">{escape(e.area)}</div>'
+            if e.area else "")
+    return (f'<div class="vb-card" style="{h}">'
+            '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
+            f'<div><div class="vb-name" style="font-size:16px">{escape(e.name)}</div>{area}</div>'
+            '<span class="vb-badge can">口コミ未取得</span></div>'
+            '<div class="vb-stats" style="margin-top:auto">'
+            f'<div><div class="vb-k">口コミ</div><div class="vb-v">{e.count_label}</div>'
+            f'<div style="font-size:11px;color:{SUB}">取得前の見込み</div></div>'
+            f'<div><div class="vb-k">平均★</div><div class="vb-v">{e.rating_label}</div></div>'
+            f'<div><div class="vb-k">出どころ</div><div class="vb-p">{src}</div></div>'
+            '</div></div>')
+
+
+def _ext_grid(exts: list, *, cols: int, key: str, on_pick, height: int,
+              disabled: bool = False) -> None:
+    for i in range(0, len(exts), cols):
+        row = st.columns(cols)
+        for j, (col, e) in enumerate(zip(row, exts[i:i + cols])):
+            with col:
+                with st.container(key=f"vbhit_{key}x_{i + j}"):
+                    _html(ext_card_html(e, height=height))
+                    st.button(e.name, key=f"{key}_btn_x{i + j}_{e.name}", on_click=on_pick,
+                              args=(e,), disabled=disabled, width="stretch")
+
+
+def _sub(text: str) -> None:
+    _html(f'<div style="font-size:13px;font-weight:700;color:{SUB};margin:10px 0 6px">'
+          f'{escape(text)}</div>')
+
+
 # ── 画面 ────────────────────────────────────────────────────────────── #
 
 def render(conn, names: list[str]) -> None:
@@ -219,7 +332,14 @@ def render(conn, names: list[str]) -> None:
 
     # ── 1 分析する施設 ───────────────────────────────────────────── #
     _section("1", "分析する施設", PINK)
-    with st.container(height=TARGET_BOX_H, border=False):
+    # 何も入れていない／選んだ後は高さ固定（2 の位置を動かさない）。
+    # 検索したときだけ中身に合わせて伸ばす。固定のままだと、KAIZODE・Google の
+    # 候補が枠の下に隠れて押せなかった（2026-12-09）。
+    _searching = (not target) and bool((st.session_state.get("an_search") or "").strip())
+    # 口コミ未取得の施設を選んだときも伸ばす（取得の判定とボタンが隠れる）
+    _collecting = bool(target) and not cards[target].collected
+    with st.container(height="content" if (_searching or _collecting) else TARGET_BOX_H,
+                      border=False):
         if not target:
             q = st.text_input(
                 "施設名", key="an_search", label_visibility="collapsed",
@@ -229,9 +349,18 @@ def render(conn, names: list[str]) -> None:
             title = (f"「{q}」の候補" if q else "例えばこんな施設")
             _html(f'<div style="font-size:14px;font-weight:800;color:{NAVY};margin:2px 0 6px">'
                   f'{escape(title)}</div>')
+            exts = []
+            if q:
+                with st.spinner("KAIZODE と Google マップでも探しています…"):
+                    exts = _externals(q, cards)
             if hits:
+                if exts:
+                    _sub("口コミ取得済み")
                 _pick_grid(cards, hits, cols=3, key="t", on_pick=_pick_target, height=150)
-            elif q:
+            if exts:
+                _sub("まだ口コミを取得していない施設（選ぶと取得の手順に進みます）")
+                _ext_grid(exts, cols=3, key="t", on_pick=_pick_ext_target, height=150)
+            elif q and not hits:
                 # DB に無い → これまでの「名前から KAIZODE / Google を引いて集める」へ
                 from src import onboard, places
                 plan = onboard.plan(conn, q, names=names, gmaps_key=places.get_api_key())
@@ -239,7 +368,14 @@ def render(conn, names: list[str]) -> None:
         else:
             c = cards[target]
             with st.container(key="vbx_target"):
-                _html(card_html(c, size="l"))
+                _ext = st.session_state.get(f"an_ext::{target}") or {}
+                if not c.collected and _ext.get("review_count"):
+                    # 未取得なら Google で見えていた件数・★を「取得前の見込み」として出す
+                    c = fp.Card(name=c.name, count=0, rating=_ext.get("rating"),
+                                oldest=None, newest=None)
+                    _html(card_html(c, size="l", estimate=int(_ext["review_count"])))
+                else:
+                    _html(card_html(c, size="l"))
                 st.button("×", key="vb_clear_target", on_click=_clear_target,
                           help="この施設を外す")
             if not c.collected:
@@ -269,18 +405,28 @@ def render(conn, names: list[str]) -> None:
         placeholder="施設名を入れて Enter", disabled=no_target or full,
     ).strip()
     exclude = ([target] if target else []) + peers
+    pexts: list = []
     if pq:
         plist = [n for n in fp.find(cards, pq, exclude=exclude) if cards[n].collected]
         hint = f"「{pq}」の候補"
+        with st.spinner("KAIZODE と Google マップでも探しています…"):
+            pexts = _externals(pq, cards, exclude=exclude)
     else:
         plist = fp.samples(cards, fp.N_PEER_SAMPLES, exclude=exclude)
         hint = "例えばこんな施設" if not full else " "
     _html(f'<div style="font-size:12px;color:{SUB};margin:2px 0 6px">{escape(hint)}</div>')
     _pick_grid(cards, plist, cols=2, key="p", on_pick=_add_peer, height=PEER_CARD_H,
-               pad_to=fp.N_PEER_SAMPLES, disabled=no_target or full)
-    if target and not full:
-        # 一覧に無い施設（KAIZODE にしか無い・DB に名前だけ）を足す、これまでの道
-        am._peer_add_panel(conn, names, target, peers)
+               pad_to=0 if pq else fp.N_PEER_SAMPLES, disabled=no_target or full)
+    if pexts:
+        _sub("まだ口コミを取得していない施設（選ぶと枠に入り、下で取得できます）")
+        _ext_grid(pexts, cols=2, key="p", on_pick=_pick_ext_peer, height=PEER_CARD_H,
+                  disabled=no_target or full)
+
+    # 枠に入っている口コミ未取得の施設は、ここで取得する（取得の判定・進捗は
+    # 分析する施設と同じ道筋。取り込めても分析する施設は差し替えない）
+    for p in [p for p in peers if not cards[p].collected]:
+        with st.expander(f"「{p}」の口コミを取得する", expanded=True):
+            am._kz_collect_section(conn, p, role="peer")
 
     # ── 生成AIのキー（secrets に無いときだけ。省略すると文章が空欄になる）── #
     from src import llm
