@@ -453,12 +453,6 @@ def render(conn, names: list[str]) -> None:
     chosen_all = ([target] if target else []) + peers
     if any(st.session_state.get(f"an_kz_ongoing::{n}") for n in chosen_all):
         _collect_panel(tuple(chosen_all))
-    # 取り込みが全部終わったら、そのまま分析へ（「口コミを取得して分析する」から来たとき）
-    if (st.session_state.get("an_collect_auto") and target and peers
-            and all(cards[n].collected for n in chosen_all)):
-        st.session_state.pop("an_collect_auto", None)
-        _run()
-        st.rerun()
 
     full = len(peers) >= fp.MAX_PEERS
     no_target = not target
@@ -552,6 +546,9 @@ def render(conn, names: list[str]) -> None:
                 if st.button("口コミを取得して分析する", key="vb_run", width="stretch",
                              disabled=not (target and peers) or short):
                     _order_all(s["uncollected"], target)
+                    if not st.session_state.get("an_collect_failed"):
+                        # 取得の進み具合も分析中の画面に出す（2026-12-09）
+                        _run()
                     st.rerun()
                 if short:
                     _html(f'<div style="font-size:11px;color:{PINK}">今月の取得枠が足りません</div>')
@@ -591,31 +588,31 @@ def _order_all(names: list, target: str | None) -> None:
         st.session_state[f"an_kz_ongoing::{n}"] = {
             "dataset_id": dsid, "facility_name": n,
             "role": "target" if n == target else "peer"}
-    if failed:
-        st.session_state["an_collect_failed"] = failed
-    st.session_state["an_collect_auto"] = True
+    st.session_state["an_collect_failed"] = failed
 
 
-@st.fragment(run_every="5s")
-def _collect_panel(names: tuple) -> None:
-    """取得中の施設の進み具合。完了したものはその場で取り込んで下ごしらえまで済ませる。"""
+def poll_collection(names) -> tuple[list, bool]:
+    """取得中の施設の状態を KAIZODE に聞き、完了したものは取り込んで下ごしらえする。
+
+    戻り値 (rows, imported)。rows は [(施設名, 進み%, 状態, 失敗か), ...]。
+    失敗した施設は session_state["an_collect_failed"] に足す。
+    """
     from src import kaizode, llm, precompute  # noqa: PLC0415
     from src.ui import analysis_mode as am  # noqa: PLC0415
     conn = data.get_conn()
-    key = am._resolve_kaizode_key()
-    client = kaizode.KaizodeClient(api_key=key)
+    client = kaizode.KaizodeClient(api_key=am._resolve_kaizode_key())
     rows, imported = [], False
     for n in names:
         og = st.session_state.get(f"an_kz_ongoing::{n}")
         if not og:
             continue
         try:
-            ds = client.get_dataset(og["dataset_id"])
-            status = ds.get("status", 0)
+            status = client.get_dataset(og["dataset_id"]).get("status", 0)
         except Exception as e:      # 一時的な失敗は次の更新でまた見る
             rows.append((n, 0, f"状態を確認できません（{e}）", False))
             continue
         pct, label = am._status_to_progress(status)
+        bad = False
         if status == kaizode.STATUS_DONE:
             try:
                 kaizode.sync_datasets(client, conn, dataset_id=og["dataset_id"],
@@ -623,14 +620,31 @@ def _collect_panel(names: tuple) -> None:
                 precompute.run(conn, names=[n], api_key=llm.get_api_key(), log=lambda *_a: None)
                 st.session_state.pop(f"an_kz_ongoing::{n}", None)
                 data.clear_list_caches()
-                imported = True
-                label = "取り込みました"
+                imported, label = True, "取り込みました"
             except Exception as e:
                 label = f"取り込みに失敗しました（{e}）"
         elif status == 40:
             st.session_state.pop(f"an_kz_ongoing::{n}", None)
-            label = "収集に失敗しました"
-        rows.append((n, pct, label, status == 40))
+            st.session_state.setdefault("an_collect_failed", []).append(n)
+            label, bad = "収集に失敗しました", True
+        rows.append((n, pct, label, bad))
+    return rows, imported
+
+
+@st.fragment(run_every="5s")
+def collect_stage(names: tuple) -> None:
+    """分析中の画面の「口コミを取得（KAIZODE）」の段。全部そろったら画面ごと次へ。"""
+    from src.ui import components  # noqa: PLC0415
+    rows, _imported = poll_collection(names)
+    _html(components.collect_card_html(rows, st.session_state.get("an_collect_failed")))
+    if not any(st.session_state.get(f"an_kz_ongoing::{n}") for n in names):
+        st.rerun()          # → 分析（読み込み以降の工程）を始める
+
+
+@st.fragment(run_every="5s")
+def _collect_panel(names: tuple) -> None:
+    """設定画面に戻ったときの取得中の表示（分析中の画面から「戻る」を押した場合など）。"""
+    rows, imported = poll_collection(names)
     failed = st.session_state.get("an_collect_failed") or []
     body = "".join(
         f'<div style="display:flex;align-items:center;gap:12px;padding:6px 0">'
@@ -642,11 +656,11 @@ def _collect_panel(names: tuple) -> None:
         for n, p, lb, bad in rows)
     if failed:
         body += (f'<div style="font-size:12px;color:{PINK};margin-top:4px">'
-                 f'発注できなかった施設：{escape("、".join(failed))}（上のエラーを確認してください）</div>')
+                 f'取得できなかった施設：{escape("、".join(failed))}</div>')
     _html(f'<div style="background:#fff;border:1px solid {LINE};border-radius:12px;padding:14px 16px;'
           f'margin-top:8px"><div style="display:flex;align-items:center;gap:10px;font-weight:800;'
           f'font-size:14px;margin-bottom:6px"><span class="vb-spin"></span>口コミを取得しています'
-          f'<span style="font-weight:400;font-size:12px;color:{SUB}">（数分かかります。終わると自動で分析に進みます）'
+          f'<span style="font-weight:400;font-size:12px;color:{SUB}">（数分かかります）'
           f'</span></div>{body}</div>')
     if imported:
         st.rerun()          # 画面全体を描き直して、カードを「取得済み」に

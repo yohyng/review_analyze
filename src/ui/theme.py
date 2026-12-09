@@ -41,9 +41,9 @@ def inject_global_css() -> None:
       background-size:45% 100%; background-repeat:no-repeat;
       opacity:0; pointer-events:none;
     }}
-    .stApp[data-test-script-state="running"]::before{{
-      animation: vb-bar-in .2s ease .25s forwards, vb-bar-run 1.1s cubic-bezier(.4,0,.2,1) .25s infinite;
-    }}
+    /* 上部のバーは出さない（2026-12-09 利用者の判断。中央の「読み込み中…」で足りる）。
+       戻すときは下の1行を有効にする。
+       .stApp[data-test-script-state="running"]::before{{ animation: vb-bar-in .2s ease .25s forwards, vb-bar-run 1.1s cubic-bezier(.4,0,.2,1) .25s infinite; }} */
     /* バーだけだと気づきにくい（2026-12-09）。0.35秒を超えたら、画面上部の中央に
        「読み込み中…」の札（回る印つき）も出す。札は下の .vb-loading（本物の要素）。 */
     .vb-loading{{

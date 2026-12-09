@@ -324,3 +324,62 @@ def selected_card_html(name: str, meta: dict[str, str]) -> str:
         f'text-overflow:ellipsis;white-space:nowrap;">{escape(name)}</span>'
         f'<span style="font-size:13px;color:#8A9098;margin-top:2px;">{escape(sub)}</span></span></div>'
     )
+
+
+def collect_card_html(rows: list, failed: list | None = None) -> str:
+    """分析中の画面の「口コミを取得（KAIZODE）」の段（2026-12-09）。
+
+    「口コミを取得して分析する」を押したら、取得の進み具合も分析と同じ画面に
+    出す。rows は [(施設名, 進み%, 状態, 失敗か), ...]。下に分析の5工程を
+    まだ始まっていない形で並べ、次に何が起きるかを見せる。
+    """
+    acc = _LOAD_ACCENT
+    done = sum(p for _n, p, _l, _b in rows) / (100 * max(len(rows), 1))
+    bars = "".join(
+        '<div style="display:flex;align-items:center;gap:10px;padding:4px 0;">'
+        f'<div style="flex:0 0 40%;font-size:12.5px;font-weight:700;color:#16202B;'
+        f'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{escape(n)}</div>'
+        '<div style="flex:1;height:7px;border-radius:99px;background:#F1F0EA;overflow:hidden;">'
+        f'<div style="height:100%;width:{p}%;background:{"#C9CDD6" if bad else acc};'
+        'transition:width .4s ease;"></div></div>'
+        f'<div style="flex:0 0 24%;font-size:11.5px;color:{acc if bad else "#8A9098"};">'
+        f'{escape(lb)}</div></div>'
+        for n, p, lb, bad in rows)
+    if failed:
+        bars += (f'<div style="font-size:12px;color:{acc};margin-top:6px;">'
+                 f'取得できなかった施設：{escape("、".join(failed))}</div>')
+    head = (
+        '<div style="display:flex;align-items:flex-start;gap:12px;padding:7px 0;">'
+        f'<div style="flex:none;width:22px;height:22px;border-radius:50%;border:2.5px solid {acc};'
+        f'background:{_LOAD_SOFT};display:flex;align-items:center;justify-content:center;">'
+        f'<div style="width:9px;height:9px;border-radius:50%;background:{acc};'
+        'animation:vb-pulse 1.1s ease-in-out infinite;"></div></div>'
+        '<div style="flex:1;min-width:0;">'
+        '<div style="font-size:13.5px;font-weight:800;color:#16202B;">口コミを取得（KAIZODE）</div>'
+        f'<div style="font-size:11.5px;color:{acc};margin:3px 0 6px;">'
+        '▷ 施設ごとに数分かかります。終わったものから取り込み、全部そろったら分析に進みます</div>'
+        f'{bars}</div></div>')
+    rest = "".join(
+        '<div style="display:flex;align-items:flex-start;gap:12px;padding:7px 0;">'
+        '<div style="flex:none;width:22px;height:22px;border-radius:50%;'
+        'border:2px solid #D8D4CE;background:#F4F3EF;"></div>'
+        f'<div style="font-size:13.5px;color:#B0B4BC;">{escape(lb)}</div></div>'
+        for lb, _h in LOADING_STEPS)
+    pct = round(100 * done / (len(LOADING_STEPS) + 1))
+    anim_css = _ANIM_CSS.replace("VAR_ACCENT", acc)
+    return (
+        '<div style="position:fixed;inset:0;z-index:2147483000;background:#F4F5F8;'
+        "font-family:'Noto Sans JP',sans-serif;"
+        'display:flex;align-items:center;justify-content:center;padding:20px;">'
+        f'{anim_css}'
+        '<div class="vb-load-card" style="margin:0 0 90px;max-height:calc(100vh - 130px);overflow-y:auto;">'
+        '<div class="vb-load-title">レポートを作っています…</div>'
+        '<div class="vb-load-sub">口コミを取得しています</div>'
+        '<div style="margin:4px 0 16px;"><div style="display:flex;justify-content:space-between;'
+        'align-items:baseline;font-size:12.5px;font-weight:700;color:#5B6672;margin-bottom:8px;">'
+        f'<span>0 / {len(LOADING_STEPS) + 1} ステップ完了</span>'
+        f'<span style="font-size:18px;font-weight:800;color:{acc};">{pct}%</span></div>'
+        '<div style="height:9px;background:#F1F0EA;border-radius:99px;overflow:hidden;">'
+        f'<div style="height:100%;width:{pct}%;background:{acc};border-radius:99px;'
+        'transition:width .4s ease;"></div></div></div>'
+        + head + rest + '</div></div>')

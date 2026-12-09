@@ -1137,7 +1137,7 @@ _RUNNING_CSS = (
     "[data-testid='stStatusWidget']{display:none!important;}"
     "[data-testid='stToolbar']{display:none!important;}"
     "[data-testid='stAppViewContainer']{opacity:1!important;}"
-    ".st-key-an_cancel_zone{position:fixed!important;left:50%;"
+    ".st-key-an_cancel_zone,.st-key-an_collect_zone{position:fixed!important;left:50%;"
     "transform:translateX(-50%);bottom:26px;width:min(360px,84vw);"
     f"z-index:{CANCEL_ZONE_Z}!important;text-align:center;}}"
     "</style>"
@@ -1742,6 +1742,28 @@ def render():
     elif st.session_state["an_screen"] == "running":
         _target = st.session_state["an_target"]
         _an_mode = st.session_state["an_mode"]
+
+        # ── ⓪ 口コミの取得待ち（「口コミを取得して分析する」から来たとき）──── #
+        #   取得の進み具合も分析と同じ画面に出す（2026-12-09 利用者の判断）。
+        #   全部取り込めたら collect_stage が画面ごと描き直し、下の分析に進む。
+        _coll_names = [n for n in [_target] + list(st.session_state.get("an_peers") or [])
+                       if n]
+        _coll_fail = st.session_state.get("an_collect_failed") or []
+        if any(st.session_state.get(f"an_kz_ongoing::{n}") for n in _coll_names) or _coll_fail:
+            from src.ui import setup_screen as _ss  # noqa: PLC0415
+            _html(_RUNNING_CSS)
+            if any(st.session_state.get(f"an_kz_ongoing::{n}") for n in _coll_names):
+                _ss.collect_stage(tuple(_coll_names))
+            else:
+                st.error("口コミを取得できなかった施設があります："
+                         + "、".join(_coll_fail) + "。設定に戻って施設を選び直してください。")
+            with st.container(key="an_collect_zone"):
+                if st.button("← 設定に戻る", key="an_collect_back", width="stretch"):
+                    st.session_state["an_screen"] = "setup"
+                    st.session_state.pop("an_collect_failed", None)
+                    st.rerun()
+                st.caption("KAIZODE 側の収集は続きます。設定画面でも進み具合が見られます。")
+            st.stop()
 
         _fid_row = conn.execute(
             "SELECT id FROM facility WHERE name = ?", (_target,)

@@ -34,7 +34,7 @@ def test_cancel_zone_sits_above_the_loading_overlay():
 
 def test_running_css_actually_floats_the_cancel_zone():
     css = analysis_mode._RUNNING_CSS
-    rule = re.search(r"\.st-key-an_cancel_zone\{([^}]*)\}", css)
+    rule = re.search(r"\.st-key-an_cancel_zone(?:,\.st-key-an_collect_zone)?\{([^}]*)\}", css)
     assert rule, "中止ボタンを浮かせるルールが CSS から消えている"
     body = rule.group(1)
 
