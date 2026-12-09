@@ -810,8 +810,15 @@ def generate(slide: str, b: dict, api_key: str, *,
            "voices": 2400, "discussion": 3200, "timeline": 1500,
            "categories": 1500, "matrix": 1500}.get(shape, 1500)
     data, err = llm.call_json(prompt, api_key, max_tokens=cap, temperature=0.2)
+    # JSON だけを返させる設定にしてから、外側の {"competitors": [...]} を省いて
+    # 配列だけを返すことがある（2026-12-09「選択競合との比較 詳細：想定外の応答」）。
+    # 配列ならページの形に合わせて包み直す。
+    if isinstance(data, list) and not err:
+        data = {{"peers": "competitors", "bullets": "bullets", "plans": "plans",
+                 "voices": "cards", "timeline": "points"}
+                .get(shape, "items"): data}
     if err or not isinstance(data, dict):
-        return Summary(slide=slide), (err or "想定外の応答")
+        return Summary(slide=slide), (err or f"想定外の応答（{type(data).__name__}）")
     if cats:
         from . import categories as _cat  # noqa: PLC0415
 
@@ -886,6 +893,15 @@ def generate(slide: str, b: dict, api_key: str, *,
         # **入力順に戻す。** 並びが変わると、左のマッピングと照合できない。
         # 名前を知らないものは落とす（勝手に施設を増やさせない）。
         order = {n: i for i, n in enumerate(want)}
+        # 施設名を少し縮めて返すことがある（「…（江戸川区…）」を落とす等）。
+        # 入力の名前の一部・全体と一致すれば同じ施設とみなす（増やさせはしない）。
+        def _canon(nm):
+            if nm in order:
+                return nm
+            hit = [w for w in want if nm and (nm in w or w in nm)]
+            return hit[0] if len(hit) == 1 else nm
+        for r in rows:
+            r["name"] = _canon(r["name"])
         rows = [r for r in rows if r["name"] in order]
         rows.sort(key=lambda r: order[r["name"]])
         if not rows:
@@ -896,9 +912,11 @@ def generate(slide: str, b: dict, api_key: str, *,
         if not items:
             return Summary(slide=slide), "箇条書きが空でした"
         return Summary(slide=slide, bullets=items[:3]), ""
-    return Summary(slide=slide,
-                   headline=str(data.get("headline") or "").strip(),
-                   body=str(data.get("body") or "").strip()), ""
+    head = str(data.get("headline") or "").strip()
+    body = str(data.get("body") or "").strip()
+    if not head and not body:
+        return Summary(slide=slide), "見出しも本文も空でした"
+    return Summary(slide=slide, headline=head, body=body), ""
 
 
 # --------------------------------------------------------------------------- #

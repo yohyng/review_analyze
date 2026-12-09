@@ -132,13 +132,15 @@ def test_deck_is_unchanged_when_nmsi_was_never_computed(tmp_path):
     # 戦略提案は生成が無いので出ない。NMSI も未計算なので出ない。
     fixed = [slides.slide_cover(b), slides.slide0_disclaimer(b),
              slides.slide0_axes(b)]
-    fixed += [fn(b) for fn in slides.report_slides()]
+    # 施設ごとの要約が無いので「競合との比較 3」は出ない（2026-12-09）
+    fixed += [fn(b) for fn in slides.report_slides()
+              if fn.__name__ != "slide3_competitor_detail"]
     # この fixture は口コミ0件なので APPENDIX も出ない
     assert slides.slide_appendix_data(b) == ""
     assert slides.deck(b) == fixed
-    assert len(slides.deck(b)) == 11        # 3＋8
-    assert len(slides.deck(b, detail=False)) == 9   # 3＋6
-    assert slides.deck_size(b) == 11
+    assert len(slides.deck(b)) == 10        # 3＋7
+    assert len(slides.deck(b, detail=False)) == 9   # 3＋6（詳細なしでは元から入らない）
+    assert slides.deck_size(b) == 10
 
 
 def test_deck_gains_one_slide_when_nmsi_exists(tmp_path, monkeypatch):
@@ -149,10 +151,12 @@ def test_deck_gains_one_slide_when_nmsi_exists(tmp_path, monkeypatch):
     assert b["nmsi"] and b["nmsi"]["nmsi"] == 72.4
 
     d = slides.deck(b)
-    assert len(d) == 12      # 3＋8＋NMSI（口コミ0件なので APPENDIX は無し）
-    assert slides.deck_size(b) == 12
-    # 本編8枚は NMSI の有無で変わらない
-    assert d[3:11] == [fn(b) for fn in slides.report_slides()]
+    # 3＋本編7＋NMSI（要約が無いので「競合との比較 3」は無し・口コミ0件なので APPENDIX も無し）
+    assert len(d) == 11
+    assert slides.deck_size(b) == 11
+    # 本編は NMSI の有無で変わらない
+    assert d[3:10] == [fn(b) for fn in slides.report_slides()
+                       if fn.__name__ != "slide3_competitor_detail"]
     # NMSI は APPENDIX の直前に置く並び
     order = slides.deck_order(b)
     assert order.index("slide8_nmsi") == order.index("slide_appendix_data") - 1

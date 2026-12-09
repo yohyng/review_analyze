@@ -632,3 +632,24 @@ def test_pages_without_material_are_skipped_not_charged(tmp_path, monkeypatch):
     res = ss.build_all(conn, "デモ美術館", _bundle(voices=[]), "KEY",
                        slides=["slide6_voices"])
     assert calls == [] and res["skipped"] == 1 and res["failed"] == []
+
+
+def test_a_bare_list_is_wrapped_for_the_peer_page(monkeypatch):
+    """JSON モードで外側の {"competitors": …} を省いて配列だけ返すことがある
+    （2026-12-09「選択競合との比較 詳細：想定外の応答」）。名前の縮めも許す。"""
+    from src import llm
+    b = {"target": "T", "peer_names": ["魔法の文学館（江戸川区角野栄子児童文学館）", "B館"]}
+    monkeypatch.setattr(llm, "call_json", lambda *a, **k: ([
+        {"name": "B館", "headline": "h", "diff": "d", "reading": "r", "hypothesis": "x"},
+        {"name": "魔法の文学館", "headline": "h2", "diff": "", "reading": "", "hypothesis": ""},
+    ], ""))
+    s, err = ss.generate("slide3_competitor_detail", b, "k")
+    assert err == ""
+    assert [p["name"] for p in s.peers] == ["魔法の文学館（江戸川区角野栄子児童文学館）", "B館"]
+
+
+def test_peer_page_is_dropped_from_the_deck_without_a_summary(tmp_path):
+    from src import slides
+    b = _bundle()
+    assert "slide3_competitor_detail" not in slides.deck_order(b)
+    assert "slide3_competitor_detail" in slides.deck_order({**b, "deck_legacy": True})

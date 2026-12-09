@@ -4794,6 +4794,12 @@ def deck_order(b: dict, *, detail: bool = True, extra: bool = False) -> list[str
     names = (["slide_cover", "slide0_disclaimer", "slide0_axes"]
              + [fn.__name__ for fn in report_slides(detail=detail, extra=extra)]
              + ["slide8_vision", "slide8_nmsi", "slide_appendix_data"])
+    # 「競合との比較 3（施設別分析）」は、施設ごとの要約があるときだけ出す。
+    # 無いときの予備（総合体験評価マッピング＋「この市場で評価されやすい指標」）は
+    # 市場比較の名残りで、指定した施設どうしの比較という趣旨と合わない
+    # （2026-12-09 利用者の判断で資料から外す。旧形式 LEGACY_DECK では従来どおり）。
+    if not b.get("deck_legacy") and not _peer_columns(b):
+        names = [n for n in names if n != "slide3_competitor_detail"]
     return names
 
 
