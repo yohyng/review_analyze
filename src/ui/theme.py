@@ -23,6 +23,44 @@ def inject_global_css() -> None:
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="{report_theme.FONT_URL}" rel="stylesheet">
     <style>
+    /* 再描画中に前の画面を半透明にする Streamlit の既定をやめる。
+       ボタンを押すたびに画面全体が薄くなってから切り替わり、気持ち悪いと
+       指摘された（2026-12-09）。古い要素は data-stale="true" が付いて
+       opacity が下がるので、常に不透明・遷移なしにする。
+       右上の「Running…」表示も同じ理由で隠す。 */
+    [data-stale="true"], .stale-element, [data-testid="stAppViewContainer"] [data-stale]{{
+      opacity: 1 !important; transition: none !important; filter: none !important;
+    }}
+    [data-testid="stStatusWidget"]{{ visibility: hidden !important; }}
+    /* 処理中は画面上部に細いバーを流す（モダンなページ遷移の見せ方）。
+       Streamlit は実行中 .stApp に data-test-script-state="running" を付ける。
+       0.25秒たっても終わらないときだけ出す（すぐ終わる再描画でチラつかせない）。 */
+    .stApp::before{{
+      content:""; position:fixed; top:0; left:0; right:0; height:3px; z-index:2147483647;
+      background:linear-gradient(90deg,transparent 0%,#E8386A 35%,#F59BB5 50%,#E8386A 65%,transparent 100%);
+      background-size:45% 100%; background-repeat:no-repeat;
+      opacity:0; pointer-events:none;
+    }}
+    .stApp[data-test-script-state="running"]::before{{
+      animation: vb-bar-in .2s ease .25s forwards, vb-bar-run 1.1s cubic-bezier(.4,0,.2,1) .25s infinite;
+    }}
+    @keyframes vb-bar-in{{ to{{ opacity:1; }} }}
+    @keyframes vb-bar-run{{ 0%{{ background-position:-45% 0; }} 100%{{ background-position:145% 0; }} }}
+    /* 画面が切り替わったときは、新しい中身をふわっと出す。
+       Streamlit は同じ位置・同じ種類の要素を使い回すので、アニメーションが
+       走るのは新しく現れた要素だけ（ボタンを押すたびに全体が揺れたりはしない）。 */
+    [data-testid="stMainBlockContainer"] [data-testid="stElementContainer"],
+    [data-testid="stMainBlockContainer"] [data-testid="stLayoutWrapper"]{{
+      animation: vb-in .32s ease-out both;
+    }}
+    /* 透明度だけを変える。transform を使うと、その間だけ中の position:fixed
+       （フッター・分析中のローディング）が親の箱基準になって位置がずれる。 */
+    @keyframes vb-in{{ from{{ opacity:0; }} to{{ opacity:1; }} }}
+    @media (prefers-reduced-motion: reduce){{
+      .stApp[data-test-script-state="running"]::before,
+      [data-testid="stMainBlockContainer"] [data-testid="stElementContainer"],
+      [data-testid="stMainBlockContainer"] [data-testid="stLayoutWrapper"]{{ animation:none !important; }}
+    }}
     html, body, [class*="css"] {{
       font-family: 'Manrope', 'Noto Sans JP', system-ui, sans-serif !important;
       -webkit-font-smoothing: antialiased;
