@@ -1737,6 +1737,74 @@ def render():
     # ══════════════════════════════════════════════════════════════════════ #
     # 連携設定
     # ══════════════════════════════════════════════════════════════════════ #
+    elif _page == "usage":
+        # 各 API の使用状況（2026-12-09）。どのサービスも「あと何回で上限か」を
+        # API で教えてくれないので、アプリが数えた回数と、分かっている上限を並べる。
+        from src import places as _pl  # noqa: PLC0415
+        from src import places_usage as _pu  # noqa: PLC0415
+        _html('<div class="vb-step">設定</div><h1 class="vb-h1">API の使用状況</h1>')
+        st.caption("どのサービスも残りの回数を教えてくれる仕組みが無いため、このアプリが"
+                   "数えた回数と、分かっている上限（無料枠）を並べています。正確な請求額は"
+                   "各サービスの管理画面が正です。")
+
+        def _meter(label, used, limit, unit="件", note="", nolimit="無料・無制限"):
+            pct = min(used / limit, 1.0) if limit else 0.0
+            tone = "#1F8A4C" if pct < .7 else ("#C27C0E" if pct < .9 else "#D1344B")
+            left = f"残り {max(limit - used, 0):,} {unit}" if limit else nolimit
+            _html(f'<div style="padding:10px 0;border-bottom:1px solid #EEEDE7">'
+                  f'<div style="display:flex;justify-content:space-between;font-size:14px">'
+                  f'<b>{escape(label)}</b><span><b>{used:,}</b>'
+                  + (f' / {limit:,} {unit}' if limit else f' {unit}')
+                  + f'　<span style="color:{tone};font-weight:700">{left}</span></span></div>'
+                  + (f'<div style="height:8px;background:#F1F0EA;border-radius:99px;margin-top:6px;'
+                     f'overflow:hidden"><div style="height:100%;width:{pct * 100:.0f}%;'
+                     f'background:{tone}"></div></div>' if limit else "")
+                  + (f'<div style="font-size:12px;color:#8A9098;margin-top:4px">{escape(note)}</div>'
+                     if note else "") + '</div>')
+
+        # KAIZODE
+        st.subheader("KAIZODE（口コミの取得）")
+        try:
+            _kused = kaizode.get_monthly_usage(conn)
+            _klim = kaizode.monthly_limit(conn)
+            _meter(f"今月の取得件数（{kaizode.current_month()}）", _kused, _klim,
+                   note="取り込んだ口コミの件数と、件数の問い合わせ（1回1件）の合計。"
+                        "上限は「施設と口コミ → KAIZODE から取得」で変えられます。")
+        except Exception as _e:
+            st.warning(f"KAIZODE の使用状況を読めませんでした：{_e}")
+
+        # Google Places
+        st.subheader("Google Places（施設の検索・写真）")
+        _pus = _pu.usage(conn)
+        _caps = {  # 2025年3月からの SKU 階層の無料枠（月）。Google の料金表が正
+            _pl.KIND_SEARCH_ID: (0, "IDだけの検索は無料・回数無制限"),
+            _pl.KIND_SEARCH_BASIC: (5000, "名前・住所つきの検索（Pro）。月5,000回まで無料"),
+            _pl.KIND_SEARCH_FULL: (1000, "口コミ数・★つきの検索（Enterprise）。月1,000回まで無料。"
+                                         "以降は1,000回あたり約$35"),
+            _pl.KIND_DETAILS: (1000, "施設の詳細（Enterprise）。月1,000回まで無料"),
+            _pl.KIND_PHOTO: (1000, "写真1枚ごと。月1,000回まで無料"),
+        }
+        for _k, (_cap, _note) in _caps.items():
+            _meter(_pl.KIND_LABELS.get(_k, _k), int(_pus.get(_k, 0)), _cap, "回", _note)
+        st.caption("Google Cloud コンソール → お支払い で実際の請求額を確認できます。")
+
+        # Gemini
+        st.subheader("Gemini（和訳・文章の生成）")
+        import datetime as _dt  # noqa: PLC0415
+        _day = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=8)).strftime("%Y-%m-%d")
+        _gn = "上限は AI Studio で確認"
+        _meter("今日の呼び出し（太平洋時間で日付が変わる）", int(_pus.get(f"gemini@{_day}", 0)), 0, "回",
+               nolimit=_gn)
+        _n429 = int(_pus.get(f"gemini_429@{_day}", 0))
+        _meter("今日 上限に当たった回数（429）", _n429, 0, "回",
+               "これが増えていたら上限に当たっています。待つか、有料枠にすると解消します。",
+               nolimit=("上限に当たっています" if _n429 else "当たっていません"))
+        _meter(f"今月の呼び出し（{_pu.current_month()}）", int(_pus.get("gemini", 0)), 0, "回",
+               nolimit=_gn)
+        st.caption(f"使っているモデル：{llm.current_model()}。1日・1分あたりの上限は契約（無料枠／"
+                   "有料枠）とモデルで変わり、API では取れません。Google AI Studio の"
+                   "「使用量」「レート制限」で確認できます。")
+
     elif _page == "integration":
         _html('<div class="vb-step">ツール</div>'
             '<h1 class="vb-h1">連携設定</h1>')

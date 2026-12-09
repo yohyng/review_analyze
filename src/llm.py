@@ -81,13 +81,40 @@ def _with_thinking_off(payload: dict, model: str) -> dict:
     return {**payload, "generationConfig": gc}
 
 
+# 呼び出しの帳簿（places と同じ仕組み。places_usage.install() が DB への書き込みを繋ぐ）。
+# Gemini には「今日あと何回呼べるか」を聞く口が無いので、呼んだ回数と、上限に
+# 当たった回数（429）を自分で数えて管理画面に出す（2026-12-09）。
+_recorder = None
+
+
+def set_recorder(fn) -> None:
+    global _recorder
+    _recorder = fn
+
+
+def _record(kind: str) -> None:
+    if _recorder is None:
+        return
+    try:
+        from datetime import datetime, timedelta, timezone  # noqa: PLC0415
+        # 無料枠の1日の区切りは太平洋時間の0時（Google の説明）
+        day = (datetime.now(timezone.utc) - timedelta(hours=8)).strftime("%Y-%m-%d")
+        _recorder(kind)
+        _recorder(f"{kind}@{day}")
+    except Exception:
+        pass
+
+
 def _post(payload: dict, api_key: str, timeout: int):
     """generateContent を呼ぶ。モデルが無い（404）ときは一覧から選び直して1回だけやり直す。"""
     global _resolved_model
     model = current_model()
+    _record("gemini")
     resp = requests.post(f"{API_BASE}/models/{model}:generateContent",
                          params={"key": api_key},
                          json=_with_thinking_off(payload, model), timeout=timeout)
+    if resp.status_code == 429:
+        _record("gemini_429")
     if resp.status_code == 404:
         alt = _discover_model(api_key)
         if alt and alt != model:

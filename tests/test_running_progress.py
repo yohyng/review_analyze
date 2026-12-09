@@ -305,3 +305,19 @@ def test_v5_report_does_not_need_an_llm_key():
     src = inspect.getsource(am._analysis_worker)
     i = src.index("_comp2 = None")
     assert i < src.index("if akey and not _profile.empty:")
+
+
+def test_gemini_calls_and_429s_are_counted(monkeypatch):
+    """Gemini には残り回数を聞く口が無いので、呼んだ回数と 429 を自分で数える。"""
+    from src import llm
+    seen = []
+    monkeypatch.setattr(llm, "_recorder", seen.append)
+
+    class R:
+        status_code = 429
+        text = ""
+
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: R())
+    llm._post({"contents": []}, "k", 5)
+    assert "gemini" in seen and "gemini_429" in seen
+    assert any(x.startswith("gemini@") for x in seen)

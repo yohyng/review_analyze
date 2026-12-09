@@ -25,6 +25,7 @@ GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
         ("NMSI（体験満足度）", "nmsi"),
     ]),
     ("設定", [
+        ("API の使用状況", "usage"),
         ("連携設定", "integration"),
         ("アカウント", "account"),
     ]),
