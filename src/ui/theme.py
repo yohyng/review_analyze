@@ -253,6 +253,11 @@ def inject_global_css() -> None:
     .vb-step-label-todo {{ font-size: 15px; font-weight: 600; color: #C5C4BC; }}
     /* 札の入れ物は流れから外す（縦の隙間を取らせない） */
     [data-testid="stElementContainer"]:has(.vb-loading){{ position:absolute !important; animation:none !important; z-index:2147483647; }}
+    /* 全画面のローディング（分析中のカード）は「ふわっと出す」の対象から外し、
+       入れ物ごと一番上に置く。アニメーション中は半透明になり、重なり順も下がって
+       前の画面が上に見えていた（2026-12-09） */
+    [data-testid="stElementContainer"]:has(.vb-load-card){{
+      animation:none !important; position:relative; z-index:2147483000; }}
     </style>
     <div class="vb-loading" aria-hidden="true"><i></i>読み込み中…</div>
     """)

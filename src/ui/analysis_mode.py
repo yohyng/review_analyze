@@ -1137,6 +1137,10 @@ _RUNNING_CSS = (
     "[data-testid='stStatusWidget']{display:none!important;}"
     "[data-testid='stToolbar']{display:none!important;}"
     "[data-testid='stAppViewContainer']{opacity:1!important;}"
+    # 前の画面（設定画面）の要素は、描き直しが終わるまで data-stale で残る。
+    # 半透明にしない設定にしてから、分析を始めた直後に設定画面がローディングの
+    # 上に重なって見えた（2026-12-09）。分析中の画面では隠す。
+    "[data-stale='true']{visibility:hidden!important;}"
     ".st-key-an_cancel_zone,.st-key-an_collect_zone{position:fixed!important;left:50%;"
     "transform:translateX(-50%);bottom:26px;width:min(360px,84vw);"
     f"z-index:{CANCEL_ZONE_Z}!important;text-align:center;}}"
