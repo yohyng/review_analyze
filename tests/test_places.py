@@ -132,7 +132,7 @@ _PHOTO_PAYLOAD = {
 def test_fetch_photo_returns_a_resource_name_never_a_keyed_url(monkeypatch):
     seen = {}
 
-    def _get(url, timeout=None, headers=None):
+    def _get(url, timeout=None, headers=None, params=None):
         seen.update(url=url, headers=headers)
         return _FakeResp(_PHOTO_PAYLOAD)
 

@@ -211,9 +211,12 @@ def _post(url: str, key: str, field_mask: str, body: dict):
 def _get(url: str, key: str, field_mask: str):
     import requests  # noqa: PLC0415
 
+    # languageCode を付けないと住所が英語で返る（「1-chōme-2-1 Chūō, Fukui…」、
+    # 2026-12-09）。検索（searchText）は本文で ja を指定済み、詳細はここで付ける。
     resp = requests.get(
         url, timeout=_TIMEOUT,
         headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": field_mask},
+        params={"languageCode": "ja", "regionCode": "JP"},
     )
     resp.raise_for_status()
     return resp.json()

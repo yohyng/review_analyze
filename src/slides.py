@@ -780,6 +780,10 @@ def _profile_rows(b: dict) -> str:
             f'<span style="margin-left:.5cqw;">{_stars(g, size=1.25)}</span>')
     # 並びと印は 20261127版に合わせた（施設名 → 星 → カテゴリ → 所在地）。
     addr = b.get("address")
+    if addr:
+        # Google の住所は先頭に「日本、」が付く。国内の資料なので落とす
+        import re as _re
+        addr = _re.sub(r"^\s*日本[、,]?\s*", "", str(addr))
     addr_html = ""
     if addr and str(addr).strip():
         lines = [x for x in str(addr).split("\n") if x.strip()]
@@ -807,7 +811,8 @@ def _profile_rows(b: dict) -> str:
     for i, (icon, label, val, is_html) in enumerate(rows):
         v = val
         border = (f"border-bottom:1px solid {T.LINE};" if i < len(rows) - 1 else "")
-        multi = label == "所在地"
+        # 施設名も折り返す（1行に詰めると長い名前が「ハピリン|ふくいジュ…」で切れた）
+        multi = label in ("所在地", "施設名")
         out += (
             f'<div style="flex:none;display:flex;align-items:{"flex-start" if multi else "center"};'
             f'gap:.8cqw;padding:.85cqw 1cqw;{border}">'
