@@ -34,6 +34,7 @@ LINE = "#DDE0E7"
 
 TARGET_BOX_H = 330        # 1 の中身の高さ（選ぶ前も後も同じ）
 PEER_CARD_H = 150         # 2 のサンプルカードの高さ
+GRID_GAP = 16             # カードの並びの隙間（縦横共通）
 SLOT_H = 196              # 2 の枠の高さ
 
 CSS = f"""
@@ -73,13 +74,28 @@ CSS = f"""
 /* カード全体を押せるように、透明なボタンをカードの上に重ねる。
    key 付きのウィジェットは要素の器に st-key-<key> が付くので、器ごと重ねる */
 [class*="st-key-vbhit_"]{{position:relative}}
-[class*="st-key-t_btn_"],[class*="st-key-p_btn_"]{{position:absolute!important;inset:0;z-index:2}}
+[class*="st-key-vbhit_"] [data-testid="stElementContainer"]:has([data-testid="stButton"]){{position:absolute!important;inset:0;z-index:2}}
 /* 器だけ広げても、中の stButton／ツールチップの入れ物／button が小さいままだと
    クリックは器の空き地に落ちて何も起きない（2026-12-07 実際に選べなかった）。
    中の要素を全部カードの大きさに広げる */
-[class*="st-key-t_btn_"] *,[class*="st-key-p_btn_"] *{{width:100%!important;height:100%!important;max-width:none!important}}
-[class*="st-key-t_btn_"] button,[class*="st-key-p_btn_"] button{{opacity:0;cursor:pointer;margin:0;padding:0}}
+[class*="st-key-vbhit_"] [data-testid="stElementContainer"]:has([data-testid="stButton"]) *{{width:100%!important;height:100%!important;max-width:none!important}}
+[class*="st-key-vbhit_"] [data-testid="stButton"] button{{opacity:0;cursor:pointer;margin:0;padding:0}}
 [class*="st-key-vbhit_"]:hover .vb-card{{border-color:{PINK};box-shadow:0 2px 10px rgba(232,56,106,.15)}}
+/* カードの並びは縦・横とも同じ 16px の隙間にする。横は列の隙間、縦は行どうしの
+   隙間で別々に決まっていて、縦だけ 0 になりカードがくっついていた（2026-12-09） */
+[class*="st-key-vbgrid_"]{{gap:{GRID_GAP}px!important}}
+[class*="st-key-vbgrid_"] [data-testid="stHorizontalBlock"]{{gap:{GRID_GAP}px!important}}
+/* Streamlit は文章の部品の下に -16px の余白を付ける。カードがその分だけ箱から
+   はみ出して、縦の隙間（16px）を食いつぶしていた（測ると 0px だった） */
+[class*="st-key-vbhit_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-vbhit_"] [data-testid="stMarkdown"],
+[class*="st-key-vbx_"] [data-testid="stMarkdownContainer"],
+[class*="st-key-vbx_"] [data-testid="stMarkdown"]{{margin-bottom:0!important}}
+/* カードの施設名は1行（長い名前で2行になると、高さが固定なので下の数字が切れる） */
+.vb-name.one{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}}
+.vb-spin{{flex:none;width:18px;height:18px;border-radius:50%;border:2.5px solid #F7C6D4;
+  border-top-color:{PINK};animation:vb-rot .8s linear infinite}}
+@keyframes vb-rot{{to{{transform:rotate(360deg)}}}}
 /* × ボタンはカードの右上に置く */
 [class*="st-key-vbx_"]{{position:relative}}
 .st-key-vb_clear_target,[class*="st-key-vb_rm_"]{{position:absolute!important;top:4px;right:4px;z-index:3;width:auto!important}}
@@ -121,7 +137,9 @@ def _add_peer(name: str) -> None:
     if name not in peers and len(peers) < fp.MAX_PEERS:
         peers.append(name)
     st.session_state["an_peers"] = peers
-    st.session_state.pop("an_psearch", None)
+    # 検索欄を空に戻す。key を消すだけだと、ブラウザ側に残った文字が見えたままになる
+    # ことがあるので、key ごと変えて別の入力欄にする（analysis_mode の peer_widget_key と同じ手）
+    st.session_state["an_psearch_n"] = int(st.session_state.get("an_psearch_n", 0)) + 1
 
 
 def _remove_peer(name: str) -> None:
@@ -156,12 +174,15 @@ def card_html(c: fp.Card, *, size: str = "m", height: int | None = None,
               f'<div class="vb-p">{escape(c.period_label)}</div></div>')
     if size == "s":
         # 枠は幅が狭い（5列）。バッジは名前の下、3項目は詰めて横に並べる
+        cnt_s = (stat("口コミ", f"約{estimate:,}", 15)[:-6]
+                 + f'<div style="font-size:10px;color:{SUB}">取得前の見込み</div></div>'
+                 if estimate else stat("口コミ", c.count_label, 15))
         return (f'<div class="vb-card" style="{h}gap:6px;padding:12px">'
                 f'<div class="vb-name" style="flex:none;font-size:14px;padding-right:22px;'
                 f'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">'
                 f'{escape(c.name)}</div>{_badge(c)}'
                 '<div style="margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:2px 6px">'
-                + stat("口コミ", c.count_label, 15) + stat("平均★", c.rating_label, 15)
+                + cnt_s + stat("平均★", c.rating_label, 15)
                 + f'<div style="grid-column:1/3"><div class="vb-k">期間</div>'
                 f'<div style="font-size:11px;font-weight:700">{escape(c.period_label)}</div></div>'
                 '</div></div>')
@@ -177,7 +198,8 @@ def card_html(c: fp.Card, *, size: str = "m", height: int | None = None,
                 + '</div></div>')
     return (f'<div class="vb-card" style="{h}">'
             '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
-            f'<div class="vb-name" style="font-size:16px">{escape(c.name)}</div>{_badge(c)}</div>'
+            f'<div class="vb-name one" style="font-size:16px" title="{escape(c.name)}">'
+            f'{escape(c.name)}</div>{_badge(c)}</div>'
             '<div class="vb-stats" style="margin-top:auto">'
             + stat("口コミ", c.count_label, 20) + stat("平均★", c.rating_label, 20) + period
             + '</div></div>')
@@ -194,7 +216,8 @@ def _pick_grid(cards: dict, names: list[str], *, cols: int, key: str, on_pick,
                height: int | None = None, pad_to: int = 0, disabled: bool = False) -> None:
     """押せるカードの並び。pad_to まで見えない箱で埋めて高さを保つ。"""
     cells = list(names) + [None] * max(0, pad_to - len(names))
-    for i in range(0, len(cells), cols):
+    with st.container(key=f"vbgrid_{key}"):
+      for i in range(0, len(cells), cols):
         row = st.columns(cols)
         for col, name in zip(row, cells[i:i + cols]):
             with col:
@@ -271,6 +294,15 @@ def _register(e: fp.External) -> str:
     return e.name
 
 
+def _with_estimate(c: fp.Card):
+    """未取得の施設なら、候補で見えていた件数・★を「取得前の見込み」として返す。"""
+    ext = st.session_state.get(f"an_ext::{c.name}") or {}
+    if c.collected or not ext.get("review_count"):
+        return c, None
+    return (fp.Card(name=c.name, count=0, rating=ext.get("rating"), oldest=None, newest=None),
+            int(ext["review_count"]))
+
+
 def _pick_ext_target(e: fp.External) -> None:
     _pick_target(_register(e))
 
@@ -287,7 +319,8 @@ def ext_card_html(e: fp.External, height: int | None = None) -> str:
             if e.area else "")
     return (f'<div class="vb-card" style="{h}">'
             '<div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">'
-            f'<div><div class="vb-name" style="font-size:16px">{escape(e.name)}</div>{area}</div>'
+            f'<div style="min-width:0"><div class="vb-name one" style="font-size:16px" '
+            f'title="{escape(e.name)}">{escape(e.name)}</div>{area}</div>'
             '<span class="vb-badge can">口コミ未取得</span></div>'
             '<div class="vb-stats" style="margin-top:auto">'
             f'<div><div class="vb-k">口コミ</div><div class="vb-v">{e.count_label}</div>'
@@ -299,7 +332,8 @@ def ext_card_html(e: fp.External, height: int | None = None) -> str:
 
 def _ext_grid(exts: list, *, cols: int, key: str, on_pick, height: int,
               disabled: bool = False) -> None:
-    for i in range(0, len(exts), cols):
+    with st.container(key=f"vbgrid_{key}x"):
+      for i in range(0, len(exts), cols):
         row = st.columns(cols)
         for j, (col, e) in enumerate(zip(row, exts[i:i + cols])):
             with col:
@@ -307,6 +341,23 @@ def _ext_grid(exts: list, *, cols: int, key: str, on_pick, height: int,
                     _html(ext_card_html(e, height=height))
                     st.button(e.name, key=f"{key}_btn_x{i + j}_{e.name}", on_click=on_pick,
                               args=(e,), disabled=disabled, width="stretch")
+
+
+def _searching_while(fn):
+    """KAIZODE・Google に問い合わせている間、候補が出る場所に「探しています」を出す。
+
+    Enter を押しても反応しているか分からなかった（2026-12-09）。st.spinner は
+    小さく、画面の他の部分もそのまま残るので気づきにくい。
+    """
+    ph = st.empty()
+    _html('<div style="display:flex;align-items:center;gap:12px;padding:18px 16px;'
+          f'background:#fff;border:1px dashed {LINE};border-radius:12px;color:{SUB};'
+          'font-size:14px;"><span class="vb-spin"></span>'
+          'KAIZODE と Google マップで施設を探しています…</div>', into=ph)
+    try:
+        return fn()
+    finally:
+        ph.empty()
 
 
 def _sub(text: str) -> None:
@@ -343,7 +394,7 @@ def render(conn, names: list[str]) -> None:
         if not target:
             q = st.text_input(
                 "施設名", key="an_search", label_visibility="collapsed",
-                placeholder="例：多摩六都科学館／タマロクトカガクカン／たまろくとかがくかん",
+                placeholder="施設名や地名を入れて Enter（例：多摩六都科学館／たまろくと／福井）",
             ).strip()
             hits = fp.find(cards, q) if q else fp.samples(cards, fp.N_TARGET_SAMPLES)
             title = (f"「{q}」の候補" if q else "例えばこんな施設")
@@ -351,16 +402,22 @@ def render(conn, names: list[str]) -> None:
                   f'{escape(title)}</div>')
             exts = []
             if q:
-                with st.spinner("KAIZODE と Google マップでも探しています…"):
-                    exts = _externals(q, cards)
+                exts = _searching_while(lambda: _externals(q, cards))
+            # 取得済みと未取得を分ける（名前だけ登録された施設が「取得済み」の
+            # 見出しの下に出ていた。2026-12-09）
+            hits_u = [h for h in hits if not cards[h].collected] if q else []
+            hits = [h for h in hits if h not in hits_u]
             if hits:
-                if exts:
+                if exts or hits_u:
                     _sub("口コミ取得済み")
                 _pick_grid(cards, hits, cols=3, key="t", on_pick=_pick_target, height=150)
-            if exts:
+            if exts or hits_u:
                 _sub("まだ口コミを取得していない施設（選ぶと取得の手順に進みます）")
+            if hits_u:
+                _pick_grid(cards, hits_u, cols=3, key="tu", on_pick=_pick_target, height=150)
+            if exts:
                 _ext_grid(exts, cols=3, key="t", on_pick=_pick_ext_target, height=150)
-            elif q and not hits:
+            elif q and not hits and not hits_u:
                 # DB に無い → これまでの「名前から KAIZODE / Google を引いて集める」へ
                 from src import onboard, places
                 plan = onboard.plan(conn, q, names=names, gmaps_key=places.get_api_key())
@@ -368,14 +425,8 @@ def render(conn, names: list[str]) -> None:
         else:
             c = cards[target]
             with st.container(key="vbx_target"):
-                _ext = st.session_state.get(f"an_ext::{target}") or {}
-                if not c.collected and _ext.get("review_count"):
-                    # 未取得なら Google で見えていた件数・★を「取得前の見込み」として出す
-                    c = fp.Card(name=c.name, count=0, rating=_ext.get("rating"),
-                                oldest=None, newest=None)
-                    _html(card_html(c, size="l", estimate=int(_ext["review_count"])))
-                else:
-                    _html(card_html(c, size="l"))
+                _tc, _est = _with_estimate(c)
+                _html(card_html(_tc, size="l", estimate=_est))
                 st.button("×", key="vb_clear_target", on_click=_clear_target,
                           help="この施設を外す")
             if not c.collected:
@@ -389,7 +440,8 @@ def render(conn, names: list[str]) -> None:
         with col:
             if i < len(peers):
                 with st.container(key=f"vbx_peer_{i}"):
-                    _html(card_html(cards[peers[i]], size="s", height=SLOT_H))
+                    _pc, _est = _with_estimate(cards[peers[i]])
+                    _html(card_html(_pc, size="s", height=SLOT_H, estimate=_est))
                     st.button("×", key=f"vb_rm_{i}", on_click=_remove_peer,
                               args=(peers[i],), help="この施設を外す")
             else:
@@ -401,24 +453,31 @@ def render(conn, names: list[str]) -> None:
     no_target = not target
     _html('<div style="height:6px"></div>')
     pq = st.text_input(
-        "比べる施設を探す", key="an_psearch", label_visibility="collapsed",
+        "比べる施設を探す", key=f"an_psearch_{int(st.session_state.get('an_psearch_n', 0))}",
+        label_visibility="collapsed",
         placeholder="施設名を入れて Enter", disabled=no_target or full,
     ).strip()
     exclude = ([target] if target else []) + peers
     pexts: list = []
+    pu: list = []
     if pq:
-        plist = [n for n in fp.find(cards, pq, exclude=exclude) if cards[n].collected]
+        _ph = fp.find(cards, pq, exclude=exclude)
+        plist = [n for n in _ph if cards[n].collected]
+        pu = [n for n in _ph if not cards[n].collected]
         hint = f"「{pq}」の候補"
-        with st.spinner("KAIZODE と Google マップでも探しています…"):
-            pexts = _externals(pq, cards, exclude=exclude)
+        pexts = _searching_while(lambda: _externals(pq, cards, exclude=exclude))
     else:
         plist = fp.samples(cards, fp.N_PEER_SAMPLES, exclude=exclude)
         hint = "例えばこんな施設" if not full else " "
     _html(f'<div style="font-size:12px;color:{SUB};margin:2px 0 6px">{escape(hint)}</div>')
     _pick_grid(cards, plist, cols=2, key="p", on_pick=_add_peer, height=PEER_CARD_H,
                pad_to=0 if pq else fp.N_PEER_SAMPLES, disabled=no_target or full)
-    if pexts:
+    if pexts or pu:
         _sub("まだ口コミを取得していない施設（選ぶと枠に入り、下で取得できます）")
+    if pu:
+        _pick_grid(cards, pu, cols=2, key="pu", on_pick=_add_peer, height=PEER_CARD_H,
+                   disabled=no_target or full)
+    if pexts:
         _ext_grid(pexts, cols=2, key="p", on_pick=_pick_ext_peer, height=PEER_CARD_H,
                   disabled=no_target or full)
 
@@ -443,13 +502,23 @@ def render(conn, names: list[str]) -> None:
         f1, f2, f3 = st.columns([3, 1.3, 1.3])
         with f1:
             note = ""
+            fetch = ""
             if s["uncollected"]:
                 note = (f'<div style="font-size:12px;color:{PINK};margin-top:2px">'
                         f'口コミ未取得：{escape("、".join(s["uncollected"]))}</div>')
+                # 新規取得の見込みと今月の残り枠はここに出す（取得の判定カードからは外した）
+                est = sum(int((st.session_state.get(f"an_ext::{n}") or {}).get("review_count") or 0)
+                          for n in s["uncollected"])
+                left = _quota_left()
+                fetch = (f'　新規取得 <b style="font-size:18px;color:{INK}">'
+                         f'{("約" + format(est, ",")) if est else "—"}</b> 件'
+                         f'（{len(s["uncollected"])}施設'
+                         + (f'・今月の取得枠 残り {left:,} 件' if left is not None else "")
+                         + '）')
             _html(f'<div style="font-size:13px;color:{SUB};padding-top:6px">'
                   f'施設 <b style="font-size:18px;color:{INK}">{s["facilities"]}</b>'
                   f'　口コミ合計 <b style="font-size:18px;color:{INK}">{s["reviews"]:,}</b> 件'
-                  f'</div>{note}')
+                  f'{fetch}</div>{note}')
         chosen = ([target] if target else []) + peers
         collected = [n for n in chosen if cards[n].collected]
         with f2:
@@ -463,6 +532,15 @@ def render(conn, names: list[str]) -> None:
         with f3:
             st.button("分析する", key="vb_run", width="stretch",
                       disabled=not ready, on_click=_run)
+
+
+def _quota_left():
+    """KAIZODE の今月の取得枠の残り（DB の記録から。通信しない）。"""
+    try:
+        from src import kaizode  # noqa: PLC0415
+        return kaizode.monthly_remaining(data.get_conn())
+    except Exception:
+        return None
 
 
 @st.cache_data(ttl=600, show_spinner=False, max_entries=8)

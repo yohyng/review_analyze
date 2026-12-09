@@ -374,15 +374,9 @@ def _kz_collect_section(conn, query: str, role: str = "target") -> None:
     #
     #   key は施設名ごとに分ける。使い回すとウィジェットが前の施設の値を
     #   復元して、別の施設に発注してしまう（session_state から消しても戻る）。
-    _ikey = f"an_kz_url_input::{query}"
-    with st.expander("URL で指定し直す（同名の別施設を避けたいとき）",
-                     expanded=False):
-        _ovr = st.text_input(
-            "Google マップの URL",
-            key=_ikey,
-            placeholder="例: https://www.google.com/maps/place/...",
-        )
-    _inp = (_ovr or "").strip() or query
+    # 「URL で指定し直す」欄は外した（2026-12-09 利用者の判断）。施設は Google の
+    # 候補から選ぶので、同名の別施設はカードの所在地で見分けられる。
+    _inp = query
 
     # ── 自動抽出 + プレビュー ──────────────────────────────────── #
     _parsed_name = geocode.parse_maps_url(_inp)
@@ -451,7 +445,7 @@ def _kz_collect_section(conn, query: str, role: str = "target") -> None:
     )
     _reuse = _reusable(_probe)
     _html(_judgement_card(_pf, _probe, _disp,
-                          "" if _addr == "(情報なし)" else _addr))
+                          "" if _addr == "(情報なし)" else _addr, show_quota=False))
 
     # key は施設ごとに分ける（比べる施設が複数あると同じ key が並んで落ちる）
     if _pf.blocked:
@@ -873,7 +867,7 @@ def _dataset_note(datasets: list) -> str:
 
 
 def _judgement_card(pf, probe, facility: str, address: str = "",
-                    google_count=None) -> str:
+                    google_count=None, show_quota: bool = True) -> str:
     """「取れそうか」を1枚にまとめる。
 
     これまでは「既存の収集」「候補カード」「チェックの箇条書き」と3か所に
@@ -957,7 +951,9 @@ def _judgement_card(pf, probe, facility: str, address: str = "",
 
     # ③ 枠
     _q = next((c for c in pf.checks if c.key == "quota"), None)
-    if _q is not None:
+    # 施設選択画面では残枠はフッターに出すので、足りるときは出さない（2026-12-09）。
+    # 足りないときは取得を止める理由なので、ここにも必ず出す。
+    if _q is not None and (show_quota or not _q.ok):
         _tone = "ok" if _q.ok else ("ng" if _q.blocking else "warn")
         rows += row("今月の残枠", f"{pf.remaining:,} 件", _tone, _q.detail)
 

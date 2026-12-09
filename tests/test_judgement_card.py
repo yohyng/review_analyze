@@ -113,16 +113,16 @@ def test_probe_is_cached_and_charged_to_the_ledger():
 def test_collect_section_does_not_ask_for_the_name_again():
     block = SRC[SRC.index("def _kz_collect_section"):SRC.index("def _peer_add_panel")]
     assert '"Google MapsのURL または 施設名を入力"' not in block
-    assert "_inp = (_ovr or \"\").strip() or query" in block
-    # URL で指し直す欄は畳んで残す
-    assert "URL で指定し直す" in block
+    # 「URL で指定し直す」欄は 2026-12-09 に外した（施設は Google の候補から選ぶ）
+    assert "_inp = query" in block
+    assert 'st.expander("URL で指定し直す' not in block
 
 
-def test_override_box_key_is_per_facility():
-    """key を使い回すと、前の施設の URL が復元されて別の施設に発注する。"""
+def test_order_buttons_are_keyed_per_facility():
+    """比べる施設が複数並ぶと、同じ key のボタンがぶつかって落ちる。"""
     block = SRC[SRC.index("def _kz_collect_section"):SRC.index("def _peer_add_panel")]
-    assert '_ikey = f"an_kz_url_input::{query}"' in block
-    assert 'key="an_kz_url_input"' not in block
+    assert 'key=f"an_kz_order::{query}"' in block
+    assert 'key="an_kz_order"' not in block
 
 
 def test_collect_section_respects_the_quota_gate():

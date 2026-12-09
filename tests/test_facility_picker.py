@@ -122,7 +122,7 @@ def test_picker_cards_are_cleared_on_writes():
 def test_hit_button_fills_the_whole_card():
     """器だけ重ねても、中のボタンが小さいとクリックは空き地に落ちる
     （2026-12-07 実際にカードを押しても選べなかった）。中身ごと広げる。"""
-    assert '[class*="st-key-t_btn_"] *' in SCREEN
+    assert '[class*="st-key-vbhit_"] [data-testid="stElementContainer"]:has([data-testid="stButton"]) *' in SCREEN
     assert "height:100%!important" in SCREEN
 
 
