@@ -3849,10 +3849,12 @@ def _discussion_v2(b: dict) -> str:
         cards = ""
         for i, c in enumerate((d.get(key) or [])[:3], 1):
             rows = "".join(
+                # 3項目×2行が枠に収まる大きさ（.98cqw・行間1.42 では「議論したいこと」の
+                # 2行目が枠の下で切れていた。2026-12-10）
                 '<div style="display:flex;gap:.6cqw;align-items:flex-start;">'
-                f'<span style="flex:none;width:6.2cqw;font-size:.84cqw;font-weight:700;'
+                f'<span style="flex:none;width:5.8cqw;font-size:.8cqw;font-weight:700;line-height:1.3;'
                 f'color:{col if lab != "議論したいこと" else T.NAVY};">{lab}</span>'
-                f'<span style="flex:1;min-width:0;font-size:.98cqw;line-height:1.42;'
+                f'<span style="flex:1;min-width:0;font-size:.92cqw;line-height:1.36;'
                 f'color:{T.INK};{"font-weight:800;" if lab == "議論したいこと" else ""}">'
                 f'{escape(str(c.get(k) or ""))}</span></div>'
                 for lab, k in (("口コミから見えたこと", "seen"),
@@ -3862,7 +3864,7 @@ def _discussion_v2(b: dict) -> str:
                 '<div style="flex:1;min-height:0;display:flex;'
                 f'border:1px solid {T.CARD_LINE};border-radius:.7cqw;overflow:hidden;'
                 'box-shadow:0 1px 3px rgba(20,30,40,.08);background:#fff;">'
-                f'<div style="flex:none;width:14.8cqw;background:{soft};padding:.9cqw;'
+                f'<div style="flex:none;width:13.4cqw;background:{soft};padding:.9cqw;'
                 'display:flex;flex-direction:column;gap:.5cqw;">'
                 '<div style="display:flex;align-items:center;gap:1cqw;">'
                 f'<span style="flex:none;width:2cqw;height:2cqw;border-radius:50%;'
@@ -3873,8 +3875,8 @@ def _discussion_v2(b: dict) -> str:
                 f'line-height:1.4;white-space:nowrap;color:{T.NAVY};">'
                 + "<br>".join(escape(x) for x in str(c.get("title") or "").split("\n"))
                 + '</div></div>'
-                '<div style="flex:1;min-width:0;padding:.7cqw .9cqw;display:flex;'
-                f'flex-direction:column;justify-content:space-between;gap:.3cqw;">{rows}</div>'
+                '<div style="flex:1;min-width:0;padding:.55cqw .9cqw;display:flex;'
+                f'flex-direction:column;justify-content:space-between;gap:.25cqw;">{rows}</div>'
                 '</div>'
             )
         out += (
