@@ -138,6 +138,27 @@ MAX_PEERS = 5
 SHOW_MARKET_MODE = False
 
 
+_EXPORTS: dict = {}
+
+
+def _export_cached(deck: tuple, stem: str) -> tuple[bytes, bytes]:
+    """資料を画像の PowerPoint と PDF に書き出す（同じ資料は使い回す）。
+
+    ダウンロードボタンから別スレッドで呼ばれるので、Streamlit の機能は使わない。
+    """
+    import hashlib  # noqa: PLC0415
+    import tempfile  # noqa: PLC0415
+    from src import image_export  # noqa: PLC0415
+
+    key = hashlib.sha1("".join(deck).encode("utf-8")).hexdigest()
+    if key not in _EXPORTS:
+        out = Path(tempfile.mkdtemp())
+        pptx, pdf = image_export.export(list(deck), out, stem, extra_css=slides.TOOLTIP_CSS)
+        _EXPORTS.clear()                  # メモリを抱えすぎない（直近の1件だけ持つ）
+        _EXPORTS[key] = (Path(pptx).read_bytes(), Path(pdf).read_bytes())
+    return _EXPORTS[key]
+
+
 def _image_export_block(deck: list, target: str) -> None:
     """画像PDF・画像PPTX の書き出し。ブラウザが無い環境では案内だけ出す。"""
     from src import image_export  # noqa: PLC0415
@@ -1645,40 +1666,9 @@ def _analysis_worker(prog: dict) -> None:
             _bundle["slide_summaries"] = preview._slide_summaries(tconn, tgt)
 
         prog["step"], prog["frac"] = 4, 0.0
-        # ── 18枚固定版（原典 ppt-spec-v5）も併せて出す ──────────────── #
-        #    追加の LLM 呼び出しは無い。ここまでで計算済みのものを詰め直すだけ。
-        #    既存の可変長レポートは残し、選べるようにする。
+        # 18枚固定版（原典 ppt-spec-v5）は作らない（2026-12-10 利用者の判断）。
+        #   report_v5 のコードは残してある。
         _tmp_v5 = None
-        if _comp2 is None:
-            try:
-                _comp2 = analysis.build_comparison(tconn, tgt, ax, specific_name=spn,
-                                                   peers=_sel_peers)
-            except Exception:
-                _comp2 = None
-        try:
-            from src import nmsi as _nmsi_pkg  # noqa: PLC0415
-            from src.nmsi import run as _nmsi_run  # noqa: PLC0415
-            _nmsi_res = _nmsi_run.get_result(tconn, tgt)
-        except Exception:
-            _nmsi_res = None
-        try:
-            _rev_pairs = [(r[0], r[1]) for r in tconn.execute(
-                "SELECT rating, text FROM review WHERE facility_id = "
-                "(SELECT id FROM facility WHERE name = ?) "
-                "AND text IS NOT NULL AND TRIM(text) != ''", (tgt,)).fetchall()]
-            _ctx5 = report_v5.Ctx(
-                target=tgt, conn=tconn, comp=_comp2, profile=_profile,
-                topic_score=_ts_result if not _ts_result.empty else None,
-                insights=_insights, nmsi=_nmsi_res,
-                vffi=vffi.assess(_rev_pairs), reviews=_rev_pairs,
-                rares=rare.extract([t for _r, t in _rev_pairs], tgt),
-                baseline_label=(_comp2.baseline_label if _comp2 else "（比較データなし）"),
-            )
-            _tmp_v5 = Path(tempfile.mkdtemp()) / f"VoiceBAUM_18p_{tgt}.pptx"
-            report_v5.build_report_v5(_ctx5, _tmp_v5)
-        except Exception as _e:
-            _tmp_v5 = None      # 18枚版が作れなくても既存レポートは出す
-            _warn(prog, "18枚版PPTX（既定のレポートは出ます）", _e)
 
         # 結果を受け渡し用 dict へ（session_state 反映はメインスレッド）
         ss_out["an_preview"]        = _bundle
@@ -1769,9 +1759,9 @@ def render():
                 _ss.collect_stage(tuple(_coll_names))
             else:
                 st.error("口コミを取得できなかった施設があります："
-                         + "、".join(_coll_fail) + "。設定に戻って施設を選び直してください。")
+                         + "、".join(_coll_fail) + "。施設選択に戻って選び直してください。")
             with st.container(key="an_collect_zone"):
-                if st.button("← 設定に戻る", key="an_collect_back", width="stretch"):
+                if st.button("← 施設選択に戻る", key="an_collect_back", width="stretch"):
                     st.session_state["an_screen"] = "setup"
                     st.session_state.pop("an_collect_failed", None)
                     st.rerun()
@@ -1842,7 +1832,7 @@ def render():
                            + "／".join(f"{n} {t}秒" for n, t in _prog["timings"]))
             for _w in _prog.get("warnings") or []:
                 st.warning(_w)
-            if st.button("設定に戻る", key="an_err_back"):
+            if st.button("施設選択に戻る", key="an_err_back"):
                 st.session_state["an_screen"] = "setup"
                 st.session_state.pop(_PROG_KEY, None)
                 st.rerun()
@@ -2014,44 +2004,53 @@ def render():
         _bundle = st.session_state.get("an_preview")
         _ts = st.session_state.get("an_topic_score")
 
-        # ── Top bar: back (left) + download (right) ─────────────────────── #
-        #    PowerPoint は2種類出る。既定（可変長・この画面と同じ構成）と、
-        #    18枚固定版（原典 ppt-spec-v5）。後者はデータが無い面も必ず作る。
-        _PPTX_MIME = ("application/vnd.openxmlformats-officedocument"
-                      ".presentationml.presentation")
-        _path_v5 = st.session_state.get("an_result_path_v5")
-        _has_v5 = bool(_path_v5 and Path(_path_v5).exists())
-        _hc1, _hc2, _hc3 = st.columns([1, 1, 1] if _has_v5 else [1, 1, 0.001])
+        # ── 上の帯：施設選択に戻る ／ PowerPoint ／ PDF（2026-12-10）──────── #
+        #    どちらも画面と同じ見た目の資料（1ページ＝1枚の画像）。押したときに
+        #    書き出す（download_button に関数を渡すと、押したときに別スレッドで作る）。
+        #    1回の書き出しで両方できるので、作ったものは使い回す（_export_cached）。
+        #    18枚固定版は外した（利用者の判断）。
+        _hc1, _hc2, _hc3 = st.columns(3)
         with _hc1:
-            st.button("← 設定に戻る", key="an_back_top", width="stretch",
+            st.button("← 施設選択に戻る", key="an_back_top", width="stretch",
                       on_click=_set_state, args=("an_screen", "setup"))
-        with _hc2:
-            if _result_path and Path(_result_path).exists():
-                with open(_result_path, "rb") as _f:
-                    st.download_button(
-                        "⬇ PowerPointでダウンロード",
-                        data=_f.read(),
-                        file_name=Path(_result_path).name,
-                        mime=_PPTX_MIME,
-                        type="primary",
-                        width="stretch",
-                        key="an_dl",
-                    )
-            else:
-                st.error("レポートファイルが見つかりません。設定に戻って再実行してください。")
-        with _hc3:
-            if _has_v5:
-                with open(_path_v5, "rb") as _f5:
-                    st.download_button(
-                        "⬇ 18枚固定版",
-                        data=_f5.read(),
-                        file_name=Path(_path_v5).name,
-                        mime=_PPTX_MIME,
-                        width="stretch",
-                        key="an_dl_v5",
-                        help="原典 ppt-spec-v5 の18枚構成。データが無い面も"
-                             "「データ不足」と明記して必ず作ります。",
-                    )
+        _deck_for_dl = (slides.deck(_bundle, detail=st.session_state.get("an_with_detail", True))
+                        if _bundle else [])
+        _stem = f"VoiceBAUM_{_target}"
+        from src import image_export as _ie  # noqa: PLC0415
+        if _deck_for_dl and _ie.available():
+            # 資料は押したときに組み直す。下で写真（Google Places）を _bundle に
+            # 入れるので、ここで作ると写真の無い版になる。
+            _b_dl = _bundle
+            _detail_dl = st.session_state.get("an_with_detail", True)
+
+            def _dk():
+                return tuple(slides.deck(_b_dl, detail=_detail_dl))
+            with _hc2:
+                st.download_button(
+                    "⬇ PowerPoint でダウンロード", data=lambda: _export_cached(_dk(), _stem)[0],
+                    file_name=f"{_stem}.pptx", type="primary", width="stretch", key="an_dl",
+                    mime=("application/vnd.openxmlformats-officedocument"
+                          ".presentationml.presentation"), on_click="ignore")
+            with _hc3:
+                st.download_button(
+                    "⬇ PDF でダウンロード", data=lambda: _export_cached(_dk(), _stem)[1],
+                    file_name=f"{_stem}.pdf", mime="application/pdf", type="primary",
+                    width="stretch", key="an_dl_pdf", on_click="ignore")
+        else:
+            # 画像の書き出しができない環境（ブラウザが無い）。PowerPoint は従来の形式で出す
+            with _hc2:
+                if _result_path and Path(_result_path).exists():
+                    with open(_result_path, "rb") as _f:
+                        st.download_button(
+                            "⬇ PowerPoint でダウンロード", data=_f.read(),
+                            file_name=Path(_result_path).name, type="primary",
+                            mime=("application/vnd.openxmlformats-officedocument"
+                                  ".presentationml.presentation"),
+                            width="stretch", key="an_dl")
+            with _hc3:
+                st.button("⬇ PDF でダウンロード", key="an_dl_pdf", width="stretch",
+                          disabled=True,
+                          help="この環境には PDF の書き出しに必要なブラウザがありません。")
 
         _html("<div style='height:8px'></div>")
 
@@ -2118,17 +2117,7 @@ def render():
                     for _w in _wn:
                         st.markdown(f"- {_w}")
 
-            # 遅いときの切り分け用。どの工程に何秒かかったかを畳んで出しておく。
-            _tm = st.session_state.get("an_timings") or []
-            if _tm:
-                with st.expander(
-                    f"⏱ 処理時間の内訳（合計 {sum(s for _p, s in _tm):,.0f} 秒）",
-                    expanded=False,
-                ):
-                    st.dataframe(
-                        pd.DataFrame(_tm, columns=["工程", "秒"]),
-                        hide_index=True, width="stretch",
-                    )
+            # 処理時間の内訳は外した（2026-12-10 利用者の判断）
 
             # ── 分析レポート本体（20261127版の標準の並び）──────────────── #
             #    表紙 → 免責 → 評価軸の説明 → 本編 → 戦略提案 → [NMSI] → APPENDIX。
@@ -2143,13 +2132,9 @@ def render():
             for _slide_html in _deck:
                 _html(_slide_html)
 
-            # ── 画像で書き出す（2026-12-01 から標準の渡し方）────────────── #
-            #    画面と同じ HTML をブラウザで描いて1ページ1画像にする。
-            #    写真・住所などの上書きは上で _bundle に反映済みなので、
-            #    **ここで作れば画面と同じ中身になる。**
-            _image_export_block(_deck, _target)
+            # 書き出しは上の帯の「PowerPoint／PDF でダウンロード」に移した（2026-12-10）
         else:
-            st.warning("分析結果がありません。設定に戻って再実行してください。")
+            st.warning("分析結果がありません。施設選択に戻って再実行してください。")
 
         # トピックスコアの詳細・LLMインサイト全文・下の「設定に戻る」は外した
         # （2026-12-07 利用者の判断。資料の中に出ているものの重複で、戻るは上にある）。

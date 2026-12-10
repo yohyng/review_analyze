@@ -192,19 +192,8 @@ def _ui_src() -> str:
     return Path("src/ui/analysis_mode.py").read_text(encoding="utf-8")
 
 
-def test_worker_builds_the_18_slide_deck():
-    """分析ワーカーが既存レポートと並べて18枚版も作ること。"""
-    src = _ui_src()
-    assert "report_v5.build_report_v5(_ctx5, _tmp_v5)" in src
-    assert 'ss_out["an_result_path_v5"]' in src
 
 
-def test_v5_build_does_not_block_the_existing_report():
-    """18枚版が作れなくても既存レポートは出すこと。"""
-    src = _ui_src()
-    block = src[src.index("_tmp_v5 = None"):src.index('ss_out["an_preview"]')]
-    assert "except Exception:" in block
-    assert "_tmp_v5 = None      # 18枚版が作れなくても既存レポートは出す" in block
 
 
 def test_v5_reuses_computed_data_without_new_llm_calls():
@@ -216,15 +205,17 @@ def test_v5_reuses_computed_data_without_new_llm_calls():
         assert banned not in block, f"{banned} を呼んでいる"
 
 
-def test_download_button_exists_for_v5():
-    src = _ui_src()
-    assert 'key="an_dl_v5"' in src
-    assert "18枚固定版" in src
-    # 既存のボタンを消していないこと
-    assert 'key="an_dl"' in src
-    assert "⬇ PowerPointでダウンロード" in src
 
 
 def test_session_default_is_registered():
     from pathlib import Path
     assert '"an_result_path_v5": None,' in Path("app.py").read_text(encoding="utf-8")
+
+
+def test_v5_is_no_longer_built_or_offered():
+    """18枚固定版は作らない・出さない（2026-12-10 利用者の判断）。コードは残す。"""
+    s = _ui_src()
+    assert "report_v5.build_report_v5(_ctx5, _tmp_v5)" not in s
+    assert 'key="an_dl_v5"' not in s
+    assert 'key="an_dl"' in s and 'key="an_dl_pdf"' in s
+    assert "⬇ PowerPoint でダウンロード" in s and "⬇ PDF でダウンロード" in s

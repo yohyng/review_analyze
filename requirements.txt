@@ -38,3 +38,7 @@ Pillow==12.3.0          # 施設写真の自動リサイズ（PROFILE）
 
 # --- tests / CI ---
 pytest==9.1.1
+# 資料の書き出し（PowerPoint・PDF。画面と同じ HTML をブラウザで1ページ1画像にする）。
+# ブラウザ本体と日本語フォントは packages.txt（chromium / fonts-noto-cjk）で入れる。
+playwright==1.65.2
+img2pdf==0.6.3
