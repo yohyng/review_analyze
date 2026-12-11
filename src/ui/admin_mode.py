@@ -100,24 +100,8 @@ def render():
         _kc4.metric("アプリバージョン", config.APP_VERSION)
 
         if overview:
-            st.divider()
-            st.subheader("施設別の口コミ件数")
-            _df = pd.DataFrame(overview)[["施設名", "口コミ数"]].sort_values(
-                "口コミ数", ascending=False
-            ).head(10)
-            _fig = px.bar(
-                _df, x="施設名", y="口コミ数",
-                color_discrete_sequence=[ACCENT],
-                height=320,
-            )
-            _fig.update_layout(
-                plot_bgcolor="#F7F7F4",
-                paper_bgcolor="#F7F7F4",
-                margin=dict(t=10, b=10, l=0, r=0),
-                xaxis=dict(tickangle=-30),
-            )
-            st.plotly_chart(_fig, width="stretch")
-
+            # 「施設別の口コミ件数」（上位10施設の棒グラフ）は外した（2026-12-11 利用者の判断）。
+            # 件数は下の施設一覧で並べ替えて見られる。
             st.divider()
             st.subheader("施設一覧")
             st.dataframe(
