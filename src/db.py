@@ -1342,38 +1342,35 @@ def monthly_sentiment_series(
 
 
 def facility_overview(conn: sqlite3.Connection) -> list[dict]:
-    """One row per facility with ingestion counts, for the dashboard."""
+    """施設ごとの口コミ数・平均★・期間（管理画面の一覧）。**1回の問い合わせ**で取る。
+
+    以前は施設1件ごとに3回問い合わせており（件数・Google軸・Excel指標）、185施設で
+    555往復になっていた。Turso は1問い合わせ＝1往復なので、管理画面を開くたびに
+    数十秒〜1分待たされた（2026-12-11「画面切り替えがクソ重たい」）。
+    使っていない旧い列（種別・Google軸・Excel指標）は外した。
+    """
+    rows = conn.execute(
+        """SELECT f.id, f.name, COUNT(r.id) AS n, AVG(CAST(r.rating AS REAL)) AS avg_r,
+                  MIN(r.review_date) AS oldest, MAX(r.review_date) AS newest
+           FROM facility f LEFT JOIN review r ON r.facility_id = f.id
+           GROUP BY f.id, f.name
+           ORDER BY n DESC, f.name"""
+    ).fetchall()
+
+    def ym(v):
+        v = (v or "")[:7]
+        return v.replace("-", "/") if len(v) == 7 else ""
+
     out = []
-    for f in list_facilities(conn):
-        fid = f["id"]
-        n_reviews = conn.execute(
-            "SELECT COUNT(*) FROM review WHERE facility_id = ?", (fid,)
-        ).fetchone()[0]
-        sub_axes = [
-            r["axis"]
-            for r in conn.execute(
-                """SELECT DISTINCT s.axis FROM review_subscore s
-                   JOIN review r ON r.id = s.review_db_id
-                   WHERE r.facility_id = ? ORDER BY s.axis""",
-                (fid,),
-            ).fetchall()
-        ]
-        score_axes = [
-            r["metric_name"]
-            for r in conn.execute(
-                "SELECT metric_name FROM score WHERE facility_id = ? ORDER BY metric_name",
-                (fid,),
-            ).fetchall()
-        ]
-        out.append(
-            {
-                "id": fid,
-                "施設名": f["name"],
-                "種別": config.FACILITY_TYPES.get(f["type"], f["type"] or "-"),
-                "口コミ数": n_reviews,
-                "総合評点": f["general_rating"],
-                "Google軸": ", ".join(sub_axes) if sub_axes else "-",
-                "Excel指標": ", ".join(score_axes) if score_axes else "-",
-            }
-        )
+    for r in rows:
+        g = (lambda k, i: r[k] if not isinstance(r, tuple) else r[i])
+        o, n_ = ym(g("oldest", 4)), ym(g("newest", 5))
+        avg = g("avg_r", 3)
+        out.append({
+            "id": g("id", 0),
+            "施設名": g("name", 1),
+            "口コミ数": int(g("n", 2) or 0),
+            "平均★": round(float(avg), 2) if avg is not None else None,
+            "期間": f"{o}〜{n_}" if o else "—",
+        })
     return out

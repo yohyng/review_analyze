@@ -108,6 +108,12 @@ def picker_cards():
     return facility_picker.load_cards(get_conn())
 
 
+@st.cache_data(ttl=STATS_TTL, show_spinner=False)
+def facility_overview():
+    """管理画面の施設一覧（STATS_TTL）。取り込み・削除で clear_list_caches() が消す。"""
+    return db.facility_overview(get_conn())
+
+
 def clear_list_caches() -> None:
     """施設を追加/削除した直後に呼んでリスト系キャッシュを即時無効化。"""
     all_facility_names.clear()
@@ -117,6 +123,7 @@ def clear_list_caches() -> None:
     facility_stats.clear()
     has_nmsi.clear()
     picker_cards.clear()
+    facility_overview.clear()
 
 
 @st.cache_data(show_spinner=False)

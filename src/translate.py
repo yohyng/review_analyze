@@ -89,6 +89,36 @@ JPY_PER_USD = 150
 PROMPT_TOKENS_PER_CALL = 160
 
 
+def pending_stats(conn, facility_name=None) -> tuple[int, int]:
+    """訳待ちの件数と、本文の合計文字数（MAX_CHARS で頭打ち）。**本文は読まない。**
+
+    管理画面の見込み表示のために pending() で本文ごと読んでいた。3万件あると
+    開くたびに数MBを運ぶことになり、画面の切り替えが重かった（2026-12-11）。
+    """
+    ph = ",".join("?" * len(TRANSLATABLE))
+    sql = (f"SELECT COUNT(*), COALESCE(SUM(MIN(LENGTH(r.text), {MAX_CHARS})), 0) "
+           "FROM review r JOIN facility f ON f.id = r.facility_id "
+           f"WHERE r.text_lang IN ({ph}) AND r.text_ja IS NULL "
+           "AND r.text IS NOT NULL AND r.text != ''")
+    args: list = list(TRANSLATABLE)
+    names = _names_of(facility_name)
+    if names:
+        sql += f" AND f.name IN ({','.join('?' * len(names))})"
+        args.extend(names)
+    row = conn.execute(sql, tuple(args)).fetchone()
+    return int(row[0] or 0), int(row[1] or 0)
+
+
+def estimate_cost_from(n: int, chars: int, batch: int = BATCH) -> dict:
+    """件数と合計文字数から見込みを出す（estimate_cost と同じ式）。"""
+    calls = -(-n // batch) if n else 0
+    tok_in = chars / 4 + calls * PROMPT_TOKENS_PER_CALL + n * 10
+    tok_out = chars / 4 * 1.6 + n * 20
+    usd = tok_in / 1e6 * PRICE_IN_PER_M + tok_out / 1e6 * PRICE_OUT_PER_M
+    return {"n": n, "calls": calls, "tokens_in": int(tok_in),
+            "tokens_out": int(tok_out), "jpy": usd * JPY_PER_USD}
+
+
 def estimate_cost(rows: list, batch: int = BATCH) -> dict:
     """[(id, text), ...] から和訳の費用の見込み（円）を出す。"""
     chars = sum(len((t or "")[:MAX_CHARS]) for _, t in rows)

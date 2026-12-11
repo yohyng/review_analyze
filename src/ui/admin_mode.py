@@ -96,7 +96,7 @@ def render():
         _html('<div class="vb-step">管理モード</div>'
             '<h1 class="vb-h1">ダッシュボード</h1>')
 
-        overview = db.facility_overview(conn)
+        overview = data.facility_overview()
         n_fac = len(overview)
         n_reviews = sum(r["口コミ数"] for r in overview)
         n_no_data = sum(1 for r in overview if r["口コミ数"] == 0)
@@ -128,7 +128,7 @@ def render():
     elif _page == "facilities":
         _html('<div class="vb-step">管理モード</div>'
             '<h1 class="vb-h1">施設管理</h1>')
-        overview = db.facility_overview(conn)
+        overview = data.facility_overview()
         if not overview:
             st.info("まだデータがありません。")
             st.markdown("👉 **施設と口コミ → CSV・Excel 取り込み** から口コミCSVを投入してください。")
@@ -928,8 +928,10 @@ def render():
         _gkey = llm.get_api_key()
         _unmarked = conn.execute(
             "SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
-        _tr_rows = _tr.pending(conn)            # キーが無くても件数と見込みは出す
-        _tr_est = _tr.estimate_cost(_tr_rows)
+        # 本文は読まずに件数と文字数だけ数える（3万件の本文を毎回運んでいて重かった）
+        _tr_n, _tr_chars = _tr.pending_stats(conn)
+        _tr_rows = range(_tr_n)                 # 件数として使う
+        _tr_est = _tr.estimate_cost_from(_tr_n, _tr_chars)
         # 全施設の和訳は既定でしない（2026-12-07：本番で 32,522件・約2,000円・
         #   無料枠なら数日）。和訳が要るのは資料に出す施設だけで、それは分析時と
         #   取り込み時に自動で訳す。ここで訳すのは明示的に選んだときだけ。

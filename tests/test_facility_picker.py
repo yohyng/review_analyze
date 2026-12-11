@@ -191,3 +191,26 @@ def test_large_fetch_asks_before_ordering(monkeypatch):
     ss._go_fetch(["A"], "A", kaizode.LARGE_FETCH_WARN - 1, then_run=True)
     assert calls == ["confirm", "start"]
     assert kaizode.DEFAULT_MONTHLY_LIMIT >= 1_000_000      # 実質止めない
+
+
+def test_facility_overview_is_one_query():
+    """施設1件ごとに3回問い合わせ、185施設で555往復になっていた（2026-12-11）。"""
+    c = _conn()
+    for i in range(30):
+        _fac(c, f"館{i}", "", [(4, "2025-01-01", "x"), (5, "2025-06-01", "y")])
+    stmts = []
+    c.set_trace_callback(lambda q: stmts.append(q) if q.lstrip().upper().startswith("SELECT") else None)
+    ov = db.facility_overview(c)
+    assert len(ov) == 30 and len(stmts) == 1
+    assert ov[0]["口コミ数"] == 2 and ov[0]["平均★"] == 4.5 and ov[0]["期間"] == "2025/01〜2025/06"
+
+
+def test_translation_cost_preview_does_not_read_texts():
+    from src import translate
+    c = _conn()
+    fid = _fac(c, "A", "", [(4, "2025-01-01", "Great museum " * 10)] * 5)
+    translate.mark_languages(c)
+    n, chars = translate.pending_stats(c)
+    assert n == 5 and chars == 5 * len("Great museum " * 10)
+    rows = translate.pending(c)
+    assert translate.estimate_cost_from(n, chars) == translate.estimate_cost(rows)
