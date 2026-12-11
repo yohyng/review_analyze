@@ -2061,6 +2061,12 @@ def render():
             _fid_row = conn.execute("SELECT id FROM facility WHERE name = ?", (_target,)).fetchone()
             _fid = _fid_row["id"] if _fid_row else None
 
+            # 住所などの自動補完（OSM/Overpass/Wikidata）は、Google Places のキーが
+            # あるときはしない。住所は Places から日本語で取れる（_places_photos）。
+            #   この3つは結果画面を初めて開いたときに順に呼ばれ、最寄り駅（Overpass）は
+            #   最大30秒待つので、最悪50秒ほど結果画面が出なかった（2026-12-11 実測で発見）。
+            if not _prof.get("_enriched") and places.get_api_key():
+                _prof["_enriched"] = True
             if not _prof.get("_enriched"):   # 初回のみ自動補完（OSM/Overpass/Wikidata・キャッシュ済）
                 with st.spinner("施設情報（住所・アクセス・開業）を取得中…"):
                     _en = geocode.enrich(_target)

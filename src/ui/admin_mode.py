@@ -926,10 +926,9 @@ def render():
         #   今すぐ進めたいとき用。1回の実行を短く切って、自動で続ける。
         from src import translate as _tr  # noqa: PLC0415
         _gkey = llm.get_api_key()
-        _unmarked = conn.execute(
-            "SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
+        # 数字は1分覚える（口コミ全件を数える問い合わせが4回走っていた）
+        _unmarked, _tr_n, _tr_chars, _todo, _n_fac = data.warmup_status()
         # 本文は読まずに件数と文字数だけ数える（3万件の本文を毎回運んでいて重かった）
-        _tr_n, _tr_chars = _tr.pending_stats(conn)
         _tr_rows = range(_tr_n)                 # 件数として使う
         _tr_est = _tr.estimate_cost_from(_tr_n, _tr_chars)
         # 全施設の和訳は既定でしない（2026-12-07：本番で 32,522件・約2,000円・
@@ -938,7 +937,6 @@ def render():
         _tr_on = st.checkbox("全施設の和訳も行う（課金されます）", value=False,
                              key="warmup_translate", disabled=not _gkey)
         _tr_wait = len(_tr_rows) if (_gkey and _tr_on) else 0
-        _todo, _n_fac = warmup.survey(conn)
         _done_fac = _n_fac - len(_todo)
 
         _w1, _w2, _w3, _w4 = st.columns(4)
@@ -1005,6 +1003,7 @@ def render():
                     with st.spinner(f"言語判定中（{_unmarked:,} 件）…"):
                         _n = _tr.mark_languages(conn)
                     _log.append(f"言語判定 {_n:,} 件")
+                    data.warmup_status.clear()      # 覚えている数字を捨てて数え直す
                     st.rerun()
                 if _tr_wait:
                     _bar = st.progress(0.0, text="和訳中…")
@@ -1018,6 +1017,7 @@ def render():
                                 f"スコアを作り直す施設 {_inv}")
                     if _r.error:
                         st.warning(f"和訳で失敗がありました：{_r.error}")
+                    data.warmup_status.clear()
                     if not _r.translated:
                         st.session_state["_warmup_running"] = False
                         st.error("和訳が1件も進みませんでした。自動継続を止めました。")

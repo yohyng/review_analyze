@@ -114,6 +114,21 @@ def facility_overview():
     return db.facility_overview(get_conn())
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def warmup_status():
+    """事前計算のページの数字（言語判定待ち・訳待ち件数と文字数・未計算の施設）。
+
+    どれも口コミ全件を数える問い合わせで、ページを開くたびに4回走っていた。
+    1分覚える（事前計算のボタンを押したら clear_list_caches で消す）。
+    """
+    from src import translate, warmup  # noqa: PLC0415
+    c = get_conn()
+    unmarked = c.execute("SELECT COUNT(*) FROM review WHERE text_lang IS NULL").fetchone()[0]
+    n, chars = translate.pending_stats(c)
+    todo, n_fac = warmup.survey(c)
+    return unmarked, n, chars, todo, n_fac
+
+
 def clear_list_caches() -> None:
     """施設を追加/削除した直後に呼んでリスト系キャッシュを即時無効化。"""
     all_facility_names.clear()
@@ -124,6 +139,7 @@ def clear_list_caches() -> None:
     has_nmsi.clear()
     picker_cards.clear()
     facility_overview.clear()
+    warmup_status.clear()
 
 
 @st.cache_data(show_spinner=False)
