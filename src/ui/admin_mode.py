@@ -63,6 +63,14 @@ def _save_reason(exc: Exception) -> str:
     return msg
 
 
+def _is_test_dataset(d: dict) -> bool:
+    """接続の確認などで作ったテスト用のデータセットか（一覧で既定では隠す）。"""
+    import re  # noqa: PLC0415
+    nm = str(d.get("dataset_name") or "")
+    return (nm.startswith(("接続検証_", "URL形式検証_", "テスト_"))
+            or bool(re.search(r"_1\d{12}$", nm)))
+
+
 def render():
     conn = data.get_conn()
     _all_facility_names = data.all_facility_names
@@ -131,30 +139,9 @@ def render():
                 hide_index=True,
             )
 
-            # 口コミ0件（名前だけ登録された）施設をまとめて消す（2026-12-09）
-            _empty = db.empty_facilities(conn)
-            if _empty:
-                st.divider()
-                st.subheader(f"口コミ0件の施設（{len(_empty)} 件）")
-                st.caption("名前だけ登録され、口コミが1件も無い施設です。画面を試したときの"
-                           "登録などが検索の候補に「口コミ未取得」として残ります。")
-                st.write("、".join(n for _, n in _empty))
-                if st.session_state.get("del_empty_confirm"):
-                    st.warning(f"上の {len(_empty)} 施設を削除します（口コミは無いので失うデータはありません）。")
-                    _ec1, _ec2 = st.columns(2)
-                    if _ec1.button("⚠️ はい、まとめて削除する", type="primary", key="del_empty_yes"):
-                        _n = db.delete_empty_facilities(conn)
-                        data.clear_list_caches()
-                        st.session_state.pop("del_empty_confirm", None)
-                        st.success(f"{_n} 施設を削除しました。")
-                        st.rerun()
-                    if _ec2.button("キャンセル", key="del_empty_no"):
-                        st.session_state.pop("del_empty_confirm", None)
-                        st.rerun()
-                elif st.button("🗑️ 口コミ0件の施設をまとめて削除", key="del_empty_btn"):
-                    st.session_state["del_empty_confirm"] = True
-                    st.rerun()
-
+            # 「口コミ0件の施設」欄は外した（2026-12-11 利用者の判断）。名前だけの登録の
+            # 多くは旧い Excel 取り込みの名残り（【全体】・知覚価値 など）で、施設選択の
+            # 候補には出さないようにした（setup_screen の _real_uncollected）。
             st.divider()
             st.subheader("施設の操作")
             _del_names = [f["施設名"] for f in overview]
@@ -1491,46 +1478,22 @@ def render():
             st.error(str(_e))
             st.stop()
 
-        # ── 月間取得の進捗と上限の設定 ─────────────────────────────── #
-        _kz_used = kaizode.get_monthly_usage(conn)
-        _kz_lim = kaizode.monthly_limit(conn)
-        _kz_rem = max(0, _kz_lim - _kz_used)
-        st.progress(
-            min(1.0, _kz_used / _kz_lim) if _kz_lim else 1.0,
-            text=f"📅 今月の新規取得: {_kz_used:,} / {_kz_lim:,} 件（残り {_kz_rem:,}）",
-        )
-        if _kz_lim == 0:
-            st.error("⛔ 上限が 0 件です。新規の取得は行われません。")
-        elif _kz_rem == 0:
-            st.error("⚠️ 今月の取得上限に達しています。取り込みは翌月まで停止します。")
-        elif _kz_used / _kz_lim >= 0.8:
-            st.warning(f"今月の残り取得枠は {_kz_rem:,} 件です。大量取得にご注意ください。")
-        st.caption(f"対象月: {kaizode.current_month()}（毎月リセット・UTC基準）")
-
-        with st.expander(f"⚙️ 月間の取得上限を変更（現在 {_kz_lim:,} 件／月）",
-                         expanded=False):
-            _lc1, _lc2 = st.columns([2, 1])
-            with _lc1:
-                _new_lim = st.number_input(
-                    "1か月に新規取得してよい口コミの件数",
-                    min_value=kaizode.MONTHLY_LIMIT_MIN,
-                    max_value=kaizode.MONTHLY_LIMIT_MAX,
-                    value=_kz_lim, step=1000, key="kz_limit_input",
-                    help="0 にすると新規取得を止められます。"
-                         "上限に達すると、その月は取り込みが停止します。",
-                )
-            with _lc2:
-                _html("<div style='height:28px'></div>")
-                if st.button("保存", type="primary", width="stretch",
-                             key="kz_limit_save"):
-                    _saved = kaizode.set_monthly_limit(conn, int(_new_lim))
-                    st.success(f"上限を {_saved:,} 件／月にしました。")
-                    st.rerun()
-            st.caption(
-                f"既定は {kaizode.DEFAULT_MONTHLY_LIMIT:,} 件／月。"
-                "設定はDBに保存されるので、アプリを再起動しても残ります。"
-                "カウントは「新規に取り込めた口コミ件数」で、重複分は数えません。"
-            )
+        # ── 上の段：数字を4つ（2026-12-11 見やすく作り直し）──────────────── #
+        #   月間の上限での制限はやめた（2026-12-09）。上限の設定と KAIZODE の画面との
+        #   突き合わせは「設定 → API の使用状況」に置く。
+        if "kz_datasets" not in st.session_state:
+            try:
+                st.session_state["kz_datasets"] = _kz_client.list_datasets()
+            except Exception as _e:
+                st.session_state["kz_datasets"] = []
+                st.error(f"KAIZODE への問い合わせに失敗しました：{_e}")
+        _kz_all = st.session_state.get("kz_datasets") or []
+        _m1, _m2, _m3, _m4 = st.columns(4)
+        _m1.metric("今月の新規取得", f"{kaizode.get_monthly_usage(conn):,} 件",
+                   help=f"アプリ経由で取り込んだ件数（{kaizode.current_month()}・UTC）")
+        _m2.metric("データセット", f"{len(_kz_all):,}")
+        _m3.metric("解析完了", f"{sum(1 for d in _kz_all if d.get('status') == kaizode.STATUS_DONE):,}")
+        _m4.metric("進行中", f"{sum(1 for d in _kz_all if d.get('status') in (10, 20)):,}")
 
         tab_kst, tab_knew, tab_ksync = st.tabs(
             ["📋 収集状況", "🛒 収集を発注", "⬇️ DBへ取り込み"]
@@ -1538,37 +1501,59 @@ def render():
 
         # ── 収集状況 ────────────────────────────────────────────────── #
         with tab_kst:
-            if st.button("🔄 最新の状況を取得", key="kz_refresh"):
+            _r1, _r2 = st.columns([1, 3])
+            if _r1.button("🔄 最新の状況を取得", key="kz_refresh", width="stretch"):
                 st.session_state.pop("kz_datasets", None)
-            if "kz_datasets" not in st.session_state:
-                with st.spinner("KAIZODEに問い合わせ中…"):
-                    try:
-                        st.session_state["kz_datasets"] = _kz_client.list_datasets()
-                    except kaizode.KaizodeError as _e:
-                        st.error(str(_e))
-                        st.stop()
-                    except Exception as _e:
-                        logger.exception("KAIZODE list_datasets failed")
-                        st.error(f"KAIZODEへの問い合わせに失敗しました: {_e}")
-                        st.stop()
-            _kz_dss = st.session_state.get("kz_datasets") or []
-            if not _kz_dss:
-                st.info("データセットがまだありません。「🛒 収集を発注」から作成してください。")
+                st.rerun()
+            _show_test = _r2.checkbox("テスト用のデータセットも表示", value=False, key="kz_show_test",
+                                      help="接続を確かめたときなどに作った「接続検証_…」"
+                                           "「URL形式検証_…」のデータセット")
+            _kz_dss = [d for d in _kz_all if _show_test or not _is_test_dataset(d)]
+            if not _kz_all:
+                st.info("データセットがまだありません。施設選択画面の「口コミを取得して分析する」"
+                        "か、「🛒 収集を発注」から作成できます。")
+            elif not _kz_dss:
+                st.info("テスト用以外のデータセットはまだありません。")
             else:
+                _db_counts = data.review_counts()
+                _mark = {kaizode.STATUS_DONE: "✅ 解析完了", 10: "⏳ 抽出中", 20: "⏳ 解析中",
+                         40: "❌ 失敗"}
+
+                def _n(v):
+                    return f"{int(v):,} 件" if v else "—"
+                _rows = []
+                for d in _kz_dss:
+                    _nm = d.get("dataset_name", "") or ""
+                    _rows.append({
+                        "施設（データセット名）": _nm,
+                        "状態": _mark.get(d.get("status"),
+                                         kaizode.STATUS_LABELS.get(d.get("status"), d.get("status"))),
+                        "KAIZODE": _n(kaizode.saved_count(d)),
+                        "DB": _n(_db_counts.get(_nm)),
+                        "更新": str(d.get("updated_at", ""))[5:16].replace("T", " ").replace("-", "/"),
+                        "定期取得": bool(d.get("is_scheduled")),
+                        "ID": d.get("dataset_id", ""),
+                    })
+                _df_kz = pd.DataFrame(_rows)
                 st.dataframe(
-                    pd.DataFrame([
-                        {
-                            "データセット": d.get("dataset_name", ""),
-                            "状態": kaizode.STATUS_LABELS.get(d.get("status"), d.get("status")),
-                            "定期": "✓" if d.get("is_scheduled") else "",
-                            "更新": str(d.get("updated_at", ""))[:19],
-                            "ID": d.get("dataset_id", ""),
-                        }
-                        for d in _kz_dss
-                    ]),
+                    _df_kz.drop(columns=["ID"]),
                     width="stretch", hide_index=True,
+                    height=min(36 * (len(_df_kz) + 1) + 4, 560),
+                    column_config={
+                        "施設（データセット名）": st.column_config.TextColumn(width="medium"),
+                        "状態": st.column_config.TextColumn(width="small"),
+                        "KAIZODE": st.column_config.TextColumn(width="small"),
+                        "DB": st.column_config.TextColumn(
+                            width="small", help="— は DB にまだ無い（取り込み前・名前違い）"),
+                        "更新": st.column_config.TextColumn(width="small"),
+                        "定期取得": st.column_config.CheckboxColumn(width="small"),
+                    },
                 )
-                st.caption("収集はKAIZODE側で非同期に進みます。「解析完了」になったら取り込めます。")
+                st.caption("収集は KAIZODE 側で進みます。「✅ 解析完了」になったら取り込めます"
+                           "（施設選択画面から取得したものは、終わり次第自動で取り込みます）。")
+                with st.expander("データセット ID", expanded=False):
+                    st.dataframe(_df_kz[["施設（データセット名）", "ID"]], hide_index=True,
+                                 width="stretch")
 
         # ── 収集を発注 ──────────────────────────────────────────────── #
         with tab_knew:
@@ -1706,7 +1691,7 @@ def render():
                     )
                     if _res.get("limit_reached"):
                         st.warning(
-                            f"⚠️ 今月の取得上限（{_res.get('monthly_limit', _kz_lim):,}件）"
+                            f"⚠️ 今月の取得上限（{_res.get('monthly_limit', kaizode.monthly_limit(conn)):,}件）"
                             "に達したため途中で停止しました。続きは翌月/枠回復後に取得されます。"
                         )
                     st.session_state.pop("_kz_plan", None)  # 見積りは古くなる

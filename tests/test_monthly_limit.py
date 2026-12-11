@@ -161,7 +161,9 @@ def test_admin_page_offers_the_limit_setting():
     src = Path(admin_mode.__file__).read_text(encoding="utf-8")
     assert "kaizode.monthly_limit(conn)" in src
     assert "kaizode.set_monthly_limit(conn" in src
-    assert 'key="kz_limit_input"' in src
+    # 上限の設定は「設定 → API の使用状況」の「KAIZODE の画面の数字に合わせる」に
+    # 移した（2026-12-11。KAIZODE 連携のページからは外した）
+    assert 'key="kz_sync_lim"' in src
     assert "kaizode.MONTHLY_LIMIT" not in src.replace(
         "kaizode.MONTHLY_LIMIT_MIN", "").replace("kaizode.MONTHLY_LIMIT_MAX", "")
 

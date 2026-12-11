@@ -295,6 +295,30 @@ def _register(e: fp.External) -> str:
     return e.name
 
 
+def _real_uncollected(name: str) -> bool:
+    """口コミ0件の登録のうち、施設選択の候補に出してよいもの。
+
+    Google の候補から選んだ施設（場所が分かっている）か、取得中のものだけ。
+    名前だけの登録の多くは旧い Excel 取り込みの名残り（【全体】・知覚価値・
+    アーバン＆リテール など）で、施設ではない（2026-12-11）。
+    """
+    if st.session_state.get(f"an_ext::{name}") or st.session_state.get(f"an_kz_ongoing::{name}"):
+        return True
+    return bool(_place_ids().get(name))
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _place_ids() -> dict:
+    """施設名 → place_id（保存済みのもの）。"""
+    try:
+        rows = data.get_conn().execute(
+            "SELECT name, place_id FROM facility WHERE place_id IS NOT NULL AND place_id != ''"
+        ).fetchall()
+        return {r[0]: r[1] for r in rows}
+    except Exception:
+        return {}
+
+
 def _with_estimate(c: fp.Card):
     """未取得の施設なら、候補で見えていた件数・★を「取得前の見込み」として返す。"""
     ext = st.session_state.get(f"an_ext::{c.name}") or {}
@@ -406,7 +430,7 @@ def render(conn, names: list[str]) -> None:
                 exts = _searching_while(lambda: _externals(q, cards))
             # 取得済みと未取得を分ける（名前だけ登録された施設が「取得済み」の
             # 見出しの下に出ていた。2026-12-09）
-            hits_u = [h for h in hits if not cards[h].collected] if q else []
+            hits_u = [h for h in hits if not cards[h].collected and _real_uncollected(h)] if q else []
             hits = [h for h in hits if h not in hits_u]
             if hits:
                 if exts or hits_u:
@@ -469,7 +493,7 @@ def render(conn, names: list[str]) -> None:
     if pq:
         _ph = fp.find(cards, pq, exclude=exclude)
         plist = [n for n in _ph if cards[n].collected]
-        pu = [n for n in _ph if not cards[n].collected]
+        pu = [n for n in _ph if not cards[n].collected and _real_uncollected(n)]
         hint = f"「{pq}」の候補"
         pexts = _searching_while(lambda: _externals(pq, cards, exclude=exclude))
     else:
