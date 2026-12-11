@@ -83,4 +83,4 @@ def install(conn) -> None:
     places.set_recorder(lambda kind: add(conn, kind))
     # Gemini の呼び出しも同じ帳簿に付ける（種類名 gemini / gemini_429、日別は @日付）
     from . import llm  # noqa: PLC0415
-    llm.set_recorder(lambda kind: add(conn, kind))
+    llm.set_recorder(lambda kind, n=1: add(conn, kind, n))

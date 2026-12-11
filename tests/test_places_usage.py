@@ -118,6 +118,7 @@ def test_no_price_is_asserted_on_screen():
     import pathlib
 
     src = pathlib.Path("src/ui/admin_mode.py").read_text(encoding="utf-8")
-    panel = src[src.index("今月の呼び出し"):src.index("分析プレビューで施設写真")]
+    # 連携設定の Places 欄。金額の目安は「API の使用状況」ページ（api_status）に寄せた
+    panel = src[src.index("**今月の呼び出し:"):src.index("分析プレビューで施設写真")]
     assert "円" not in panel and "$" not in panel
     assert "請求画面が正" in panel

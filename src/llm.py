@@ -92,17 +92,31 @@ def set_recorder(fn) -> None:
     _recorder = fn
 
 
-def _record(kind: str) -> None:
-    if _recorder is None:
+def _record(kind: str, n: int = 1, daily: bool = True) -> None:
+    if _recorder is None or n <= 0:
         return
     try:
         from datetime import datetime, timedelta, timezone  # noqa: PLC0415
         # 無料枠の1日の区切りは太平洋時間の0時（Google の説明）
         day = (datetime.now(timezone.utc) - timedelta(hours=8)).strftime("%Y-%m-%d")
-        _recorder(kind)
-        _recorder(f"{kind}@{day}")
+        _recorder(kind, n)
+        if daily:
+            _recorder(f"{kind}@{day}", n)
     except Exception:
         pass
+
+
+def _record_tokens(resp) -> None:
+    """使ったトークン数を月の帳簿に足す（費用の見込みのため。2026-12-11）。"""
+    if _recorder is None or getattr(resp, "status_code", 0) != 200:
+        return
+    try:
+        meta = (resp.json() or {}).get("usageMetadata") or {}
+    except Exception:
+        return
+    _record("gemini_tok_in", int(meta.get("promptTokenCount") or 0), daily=False)
+    _record("gemini_tok_out", int(meta.get("candidatesTokenCount") or 0)
+            + int(meta.get("thoughtsTokenCount") or 0), daily=False)
 
 
 def _post(payload: dict, api_key: str, timeout: int):
@@ -126,6 +140,7 @@ def _post(payload: dict, api_key: str, timeout: int):
         # 考えさせない設定を受け付けない版だった → 素のまま送り直す
         resp = requests.post(f"{API_BASE}/models/{model}:generateContent",
                              params={"key": api_key}, json=payload, timeout=timeout)
+    _record_tokens(resp)
     return resp
 
 

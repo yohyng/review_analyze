@@ -107,6 +107,17 @@ def render():
         _kc3.metric("未分析施設", f"{n_no_data} 件")
         _kc4.metric("アプリバージョン", config.APP_VERSION)
 
+        # API の使用状況（2026-12-11）。各サービスの上限・無料枠に対して今どこにいるか
+        from src import api_status as _as  # noqa: PLC0415
+        st.divider()
+        _ah1, _ah2 = st.columns([4, 1], vertical_alignment="center")
+        _ah1.subheader("API の使用状況")
+        _ah2.button("詳しく・上限を設定 →", key="dash_api_more", width="stretch",
+                    on_click=admin_nav._go, args=("usage",))
+        _html(components.api_status_cards_html(_as.collect(conn)))
+        st.caption("数字はこのアプリが数えた回数と、各サービスの公開されている上限・無料枠・"
+                   "単価から出した目安です。正確な請求額は各サービスの管理画面で確認してください。")
+
         if overview:
             # 「施設別の口コミ件数」（上位10施設の棒グラフ）は外した（2026-12-11 利用者の判断）。
             # 件数は下の施設一覧で並べ替えて見られる。
@@ -1717,6 +1728,8 @@ def render():
         st.caption("どのサービスも残りの回数を教えてくれる仕組みが無いため、このアプリが"
                    "数えた回数と、分かっている上限（無料枠）を並べています。正確な請求額は"
                    "各サービスの管理画面が正です。")
+        from src import api_status as _as  # noqa: PLC0415
+        _html(components.api_status_cards_html(_as.collect(conn)))
 
         def _meter(label, used, limit, unit="件", note="", nolimit="無料・無制限"):
             pct = min(used / limit, 1.0) if limit else 0.0
@@ -1768,31 +1781,50 @@ def render():
         # Google Places
         st.subheader("Google Places（施設の検索・写真）")
         _pus = _pu.usage(conn)
-        _caps = {  # 2025年3月からの SKU 階層の無料枠（月）。Google の料金表が正
-            _pl.KIND_SEARCH_ID: (0, "IDだけの検索は無料・回数無制限"),
-            _pl.KIND_SEARCH_BASIC: (5000, "名前・住所つきの検索（Pro）。月5,000回まで無料"),
-            _pl.KIND_SEARCH_FULL: (1000, "口コミ数・★つきの検索（Enterprise）。月1,000回まで無料。"
-                                         "以降は1,000回あたり約$35"),
-            _pl.KIND_DETAILS: (1000, "施設の詳細（Enterprise）。月1,000回まで無料"),
-            _pl.KIND_PHOTO: (1000, "写真1枚ごと。月1,000回まで無料"),
-        }
-        for _k, (_cap, _note) in _caps.items():
-            _meter(_pl.KIND_LABELS.get(_k, _k), int(_pus.get(_k, 0)), _cap, "回", _note)
+        # 無料枠と単価は api_status.PLACES_SPEC に集めた（2025年3月からの SKU ごと）
+        for _k, (_cap, _per_k, _desc) in _as.PLACES_SPEC.items():
+            _n = int(_pus.get(_k, 0))
+            _over = max(_n - (_cap or 0), 0) if _cap else 0
+            _note = (_desc + (f"。月{_cap:,}回まで無料、以降1,000回あたり約${_per_k:.0f}" if _cap else "")
+                     + (f"。無料枠を超えた分 約{_over / 1000 * _per_k * _as.JPY_PER_USD:,.0f}円"
+                        if _over else ""))
+            _meter(_pl.KIND_LABELS.get(_k, _k), _n, _cap or 0, "回", _note)
         st.caption("Google Cloud コンソール → お支払い で実際の請求額を確認できます。")
 
         # Gemini
         st.subheader("Gemini（和訳・文章の生成）")
         import datetime as _dt  # noqa: PLC0415
         _day = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(hours=8)).strftime("%Y-%m-%d")
-        _gn = "上限は AI Studio で確認"
-        _meter("今日の呼び出し（太平洋時間で日付が変わる）", int(_pus.get(f"gemini@{_day}", 0)), 0, "回",
-               nolimit=_gn)
+        _plan, _rpd = _as.read_settings(conn)
+        _gn = "上限は未設定（下で入れられます）"
+        _meter("今日の呼び出し（日本時間17時ごろリセット）", int(_pus.get(f"gemini@{_day}", 0)),
+               _rpd, "回", nolimit=_gn)
         _n429 = int(_pus.get(f"gemini_429@{_day}", 0))
         _meter("今日 上限に当たった回数（429）", _n429, 0, "回",
                "これが増えていたら上限に当たっています。待つか、有料枠にすると解消します。",
                nolimit=("上限に当たっています" if _n429 else "当たっていません"))
+        _tin, _tout = int(_pus.get("gemini_tok_in", 0)), int(_pus.get("gemini_tok_out", 0))
+        _usd = _tin / 1e6 * _as.GEMINI_IN_PER_M + _tout / 1e6 * _as.GEMINI_OUT_PER_M
         _meter(f"今月の呼び出し（{_pu.current_month()}）", int(_pus.get("gemini", 0)), 0, "回",
-               nolimit=_gn)
+               f"トークン 入力 {_tin:,}・出力 {_tout:,}（2026-12-11 から記録）。"
+               f"有料枠の単価なら約{_usd * _as.JPY_PER_USD:,.0f}円"
+               f"（入力 ${_as.GEMINI_IN_PER_M}・出力 ${_as.GEMINI_OUT_PER_M} / 100万トークン）",
+               nolimit=("無料枠なので請求なし" if _plan != "paid" else
+                        f"約{_usd * _as.JPY_PER_USD:,.0f}円"))
+        with st.expander("Gemini の契約と1日の上限を設定する", expanded=not _rpd):
+            st.caption("Google AI Studio の「レート制限」（Rate limit）ページで、使っているモデルの "
+                       "RPD（1日あたりのリクエスト数）を確認して入れてください。上限は契約・モデル・"
+                       "時期で変わり、API からは取れません。")
+            _g1, _g2 = st.columns(2)
+            _new_plan = _g1.radio("契約", ["free", "paid"], index=0 if _plan != "paid" else 1,
+                                  format_func=lambda v: "無料枠" if v == "free" else "有料（課金あり）",
+                                  horizontal=True, key="gm_plan")
+            _new_rpd = _g2.number_input("1日の上限（回）。0 は未設定", min_value=0, step=50,
+                                        value=int(_rpd), key="gm_rpd")
+            if st.button("保存", key="gm_save", type="primary"):
+                db.set_setting(conn, _as.SET_GEMINI_PLAN, _new_plan)
+                db.set_setting(conn, _as.SET_GEMINI_RPD, int(_new_rpd))
+                st.rerun()
         st.caption(f"使っているモデル：{llm.current_model()}。1日・1分あたりの上限は契約（無料枠／"
                    "有料枠）とモデルで変わり、API では取れません。Google AI Studio の"
                    "「使用量」「レート制限」で確認できます。")

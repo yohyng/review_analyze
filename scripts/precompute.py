@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src import db, precompute  # noqa: E402
+from src import db, places_usage, precompute  # noqa: E402
 
 
 def main() -> int:
@@ -30,6 +30,7 @@ def main() -> int:
 
     conn = db.get_conn()
     db.init_db(conn)
+    places_usage.install(conn)     # 定期実行の Gemini 呼び出しも帳簿に付ける
     rep = precompute.run(conn, names=a.facility or None,
                          api_key=os.environ.get("GEMINI_API_KEY", ""),
                          budget_s=a.budget_min * 60,

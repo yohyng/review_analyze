@@ -311,7 +311,7 @@ def test_gemini_calls_and_429s_are_counted(monkeypatch):
     """Gemini には残り回数を聞く口が無いので、呼んだ回数と 429 を自分で数える。"""
     from src import llm
     seen = []
-    monkeypatch.setattr(llm, "_recorder", seen.append)
+    monkeypatch.setattr(llm, "_recorder", lambda k, n=1: seen.append(k))
 
     class R:
         status_code = 429

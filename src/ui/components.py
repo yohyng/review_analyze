@@ -392,3 +392,39 @@ def collect_card_html(rows: list, failed: list | None = None) -> str:
         f'<div style="height:100%;width:{pct}%;background:{acc};border-radius:99px;'
         'transition:width .4s ease;"></div></div></div>'
         + head + rest + '</div></div>')
+
+
+# ── API の使用状況カード（ダッシュボード・API の使用状況ページ。2026-12-11） ──────
+_API_TONE = {"ok": ("#1F8A4C", "#E7F4EC"), "warn": ("#B26A00", "#FDF1DE"),
+             "over": ("#C7253E", "#FBE4E8")}
+
+
+def api_status_cards_html(statuses) -> str:
+    """api_status.Status の並びを、高さのそろった横並びカードにする。"""
+    cards = []
+    for s in statuses:
+        fg, bg = _API_TONE.get(s.level, _API_TONE["ok"])
+        bar = ""
+        if s.pct is not None:
+            w = max(min(s.pct, 1.0), 0.0) * 100
+            bar = ('<div style="height:8px;background:#F1F0EA;border-radius:99px;'
+                   f'overflow:hidden;margin:10px 0 4px"><div style="height:100%;width:{w:.0f}%;'
+                   f'background:{fg};border-radius:99px"></div></div>')
+        lines = "".join(f'<li style="margin:3px 0">{escape(x)}</li>' for x in s.lines)
+        cards.append(
+            '<div style="background:#fff;border:1px solid #E6E4DC;border-radius:14px;'
+            'padding:16px 18px;display:flex;flex-direction:column;min-width:0">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
+            f'<span style="font-size:14px;font-weight:700;color:#2B2F36">{escape(s.service)}</span>'
+            f'<span style="font-size:12px;font-weight:700;color:{fg};background:{bg};'
+            f'padding:3px 10px;border-radius:99px;white-space:nowrap">{escape(s.label)}</span></div>'
+            f'<div style="font-size:24px;font-weight:800;color:#1E2228;margin-top:10px;'
+            f'font-variant-numeric:tabular-nums">{escape(s.headline)}</div>'
+            + bar +
+            f'<ul style="list-style:none;padding:0;margin:6px 0 0;font-size:13px;color:#4A5059;'
+            f'line-height:1.5">{lines}</ul>'
+            + (f'<div style="margin-top:auto;padding-top:10px;font-size:11.5px;color:#8A9098">'
+               f'{escape(s.note)}</div>' if s.note else "")
+            + '</div>')
+    return ('<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));'
+            'gap:16px;align-items:stretch;margin-bottom:20px">' + "".join(cards) + '</div>')
