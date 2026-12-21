@@ -47,7 +47,8 @@ def invalidate_scores(conn, facility_ids) -> int:
 
 
 def run(conn, *, names=None, api_key: str = "", budget_s: float | None = None,
-        log=print, progress_cb=None, translate_all: bool = False) -> Report:
+        log=print, progress_cb=None, translate_all: bool = False,
+        do_translate: bool = True, translate_budget_s: float | None = None) -> Report:
     """names（施設名のリスト）だけ、または None で全施設を事前計算する。
 
     budget_s を超えたら区切りのいいところで止める。進んだぶんは保存済みなので、
@@ -65,10 +66,13 @@ def run(conn, *, names=None, api_key: str = "", budget_s: float | None = None,
     # 和訳は施設を指定したとき（取り込んだ施設・分析する施設）だけ。
     # 全施設（names=None）は translate_all を明示したときに限る
     # （本番で 32,522件・約2,000円になった。2026-12-07）。
-    if api_key and left() and (names or translate_all):
+    # do_translate=False：画面の中から呼ぶとき（取得の直後）。和訳はこのあとの分析が
+    #   時間の上限つきで行うので、ここで画面を何分も止めない（2026-12-21）。
+    if do_translate and api_key and left() and (names or translate_all):
         tr = translate.run(conn, api_key, facility_name=names,
                            progress_cb=(lambda i, n: progress_cb("和訳", i, n))
-                           if progress_cb else None)
+                           if progress_cb else None,
+                           budget_s=translate_budget_s)
         rep.translated, rep.translate_failed = tr.translated, tr.failed
         rep.translate_error = tr.error or ""
         rep.invalidated = invalidate_scores(conn, tr.facility_ids)

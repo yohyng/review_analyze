@@ -676,7 +676,10 @@ def poll_collection(names) -> tuple[list, bool]:
             try:
                 kaizode.sync_datasets(client, conn, dataset_id=og["dataset_id"],
                                       log=lambda *_a: None)
-                precompute.run(conn, names=[n], api_key=llm.get_api_key(), log=lambda *_a: None)
+                # 和訳はこのあとの分析が時間の上限つきで行う。ここで訳すと、
+                # 取り込みの表示が何分も止まる（2026-12-21）
+                precompute.run(conn, names=[n], api_key=llm.get_api_key(),
+                               log=lambda *_a: None, do_translate=False)
                 st.session_state.pop(f"an_kz_ongoing::{n}", None)
                 data.clear_list_caches()
                 imported, label = True, "取り込みました"

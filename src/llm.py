@@ -334,7 +334,9 @@ def generate_insights(prompt: str, api_key: str) -> InsightResult:
 # 汎用: Gemini に JSON を返させる
 # --------------------------------------------------------------------------- #
 def call_json(prompt: str, api_key: str, *, max_tokens: int = 1500,
-              temperature: float = 0.3, _retried: bool = False):
+              temperature: float = 0.3, _retried: bool = False,
+              schema: dict | None = None, timeout: int = 90,
+              grow_on_max: bool = True):
     """Gemini を呼び、JSON をパースして返す。失敗時は (None, エラー文字列)。
 
     Returns (data, error)。data は dict か list。
@@ -353,8 +355,11 @@ def call_json(prompt: str, api_key: str, *, max_tokens: int = 1500,
             "responseMimeType": "application/json",
         },
     }
+    if schema:
+        # 形を指定すると、閉じ忘れ・余計な前置きなどの崩れた JSON が返らなくなる
+        payload["generationConfig"]["responseSchema"] = schema
     try:
-        resp = _post(payload, api_key, 90)
+        resp = _post(payload, api_key, timeout)
         resp.raise_for_status()
     except requests.exceptions.HTTPError:
         return None, f"API エラー ({resp.status_code}): {_extract_api_error(resp)}"
@@ -372,9 +377,10 @@ def call_json(prompt: str, api_key: str, *, max_tokens: int = 1500,
     data = parse_json_loose(raw)
     if data is not None:
         return data, ""
-    if finish == "MAX_TOKENS" and not _retried:
+    if finish == "MAX_TOKENS" and not _retried and grow_on_max:
         return call_json(prompt, api_key, max_tokens=min(max_tokens * 2, 32000),
-                         temperature=temperature, _retried=True)
+                         temperature=temperature, _retried=True, schema=schema,
+                         timeout=timeout)
     why = {"MAX_TOKENS": f"出力が長すぎて途中で切れました（上限 {max_tokens} トークン）",
            "SAFETY": "安全フィルタで止められました",
            "RECITATION": "引用の制限で止められました"}.get(finish, f"終了理由 {finish or '不明'}")

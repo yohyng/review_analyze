@@ -135,7 +135,8 @@ def loading_card_html(current: int, detail: str = "",
                       log: list | None = None, phase: str | None = None,
                       warnings: list | None = None,
                       stall_secs: float = STALL_SECS, watch: bool = False,
-                      warn_steps: dict | None = None) -> str:
+                      warn_steps: dict | None = None,
+                      mem_mb: float | None = None) -> str:
     """Full-screen loading overlay — step list with per-step detail text.
 
     `current` = index of the step currently running (0-based).
@@ -203,7 +204,8 @@ def loading_card_html(current: int, detail: str = "",
                 + ('<div class="vb-timer"></div>' if server_secs is None else
                    '<div style="font-size:11px;color:#A7ABB0;margin-top:6px;">'
                    f'この工程 {server_secs:,.0f} 秒経過'
-                   '（サーバ側の計測。増えなくなったら止まっています）</div>')
+                   '（サーバ側の計測。増えなくなったら止まっています）'
+                   + (f'・メモリ {mem_mb:,.0f}MB' if mem_mb else '') + '</div>')
             )
         else:
             icon = (

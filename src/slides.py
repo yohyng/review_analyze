@@ -4487,9 +4487,62 @@ _PLAN_COLORS = (("#E8386A", "#FDEBF1"), (T.GOLD, T.GOLD_SOFT),
                 (T.TEAL, T.TEAL_SOFT))
 
 
+def _text_lines(text: str, width_cqw: float, font_cqw: float) -> int:
+    """折り返したときの行数の見積もり。全角1字＝1em、半角は約0.55em。"""
+    import math  # noqa: PLC0415
+    import unicodedata  # noqa: PLC0415
+
+    per_line = max(width_cqw / font_cqw * 0.94, 1.0)     # 禁則で少し短くなる分
+    n = 0
+    for seg in str(text or "").split("\n"):
+        w = sum(1.0 if unicodedata.east_asian_width(c) in "WFA" else 0.55 for c in seg)
+        n += max(1, math.ceil(w / per_line)) if seg else 1
+    return n
+
+
+# 戦略提案の表の寸法（cqw。スライド幅＝100）。実測（2026-12-21 本番の画面）から。
+_V8_TEXT_W = (15.8, 19.6, 24.9, 27.7)     # 4列の文字の幅（余白を除く）
+_V8_ROWS_H = 26.4                          # 全体まとめが3行のときの、3行ぶんの高さ
+_V8_OVERALL_W = 86.0
+
+
+def _vision_fit(v: dict) -> tuple[float, float]:
+    """（全体まとめの文字の大きさ, 表の文字の倍率）。
+
+    文字の量で枠の高さは変わらない（3行を均等に割る）ので、長いと下が切れて
+    次の行に隠れた（2026-12-21「文字が行重なっている」）。行数を見積もって、
+    収まるまで文字を小さくする。
+    """
+    overall = str(v.get("overall") or "")
+    ofs = 1.45
+    while ofs > 1.1 and _text_lines(overall, _V8_OVERALL_W, ofs) > 2:
+        ofs = round(ofs - .05, 2)
+    o_lines = _text_lines(overall, _V8_OVERALL_W, ofs) if overall else 0
+    row_h = (_V8_ROWS_H + (3 - o_lines) * ofs * 1.45) / 3
+
+    def need(pl: dict, k: float) -> float:
+        name = 2.5 + _text_lines(pl.get("name"), _V8_TEXT_W[0], 1.45 * k) * 1.45 * k * 1.35
+        seen = _text_lines(pl.get("seen"), _V8_TEXT_W[1], 1.12 * k) * 1.12 * k * 1.5
+        chg = (_text_lines(pl.get("shift"), _V8_TEXT_W[2], 1.35 * k) * 1.35 * k * 1.4 + .4
+               + _text_lines(pl.get("change"), _V8_TEXT_W[2], 1.0 * k) * 1.0 * k * 1.45)
+        q = _text_lines(pl.get("question"), _V8_TEXT_W[3], 1.15 * k) * 1.15 * k * 1.5
+        return max(name, seen, chg, q) + 1.2
+
+    plans = [p for p in (v.get("plans") or [])[:3] if isinstance(p, dict)]
+    k = 1.0
+    while k > .62 and any(need(p, k) > row_h for p in plans):
+        k = round(k - .04, 2)
+    return ofs, k
+
+
 def _vision_v2(b: dict) -> str:
     """戦略提案（20261127版）。全体まとめ → 4列の表（A・B・C）→ 基盤整備。"""
     v = _vision_of(b)
+    ofs, k = _vision_fit(v)
+
+    def f(x: float) -> str:          # 表の文字の大きさ（収まるように倍率をかける）
+        return f"{x * k:.3f}cqw"
+
     W = ("18.5%", "22.5%", "28%", "1fr")
     grid = f"display:grid;grid-template-columns:{W[0]} {W[1]} {W[2]} {W[3]};"
     overall = escape(str(v.get("overall") or "")).replace("\n", "<br>")
@@ -4498,7 +4551,7 @@ def _vision_v2(b: dict) -> str:
         f'<span style="flex:none;background:{T.QUOTE_BG};border-radius:.4cqw;'
         f'padding:.9cqw 1.6cqw;font-size:1.35cqw;font-weight:800;color:{T.NAVY};'
         'box-shadow:0 1px 2px rgba(20,30,40,.12);">全体まとめ</span>'
-        f'<span style="flex:1;min-width:0;font-size:1.45cqw;font-weight:800;'
+        f'<span style="flex:1;min-width:0;font-size:{ofs}cqw;font-weight:800;'
         f'line-height:1.45;color:{T.NAVY};">{overall}</span></div>'
     )
     head = (
@@ -4525,15 +4578,15 @@ def _vision_v2(b: dict) -> str:
             'color:#fff;font-size:1.15cqw;font-weight:800;display:flex;'
             'align-items:center;justify-content:center;">'
             f'{"ABC"[i]}</span>{_icon(icon_for(pl.get("name"), pl.get("title"), pl.get("seen"), fallback=pl.get("icon", "")), 2.1, col)}</div>'
-            f'<div style="font-size:1.45cqw;font-weight:800;line-height:1.35;'
+            f'<div style="font-size:{f(1.45)};font-weight:800;line-height:1.35;'
             f'color:{T.NAVY};">{name}</div></div>'
-            f'<div style="{cell}font-size:1.12cqw;line-height:1.5;color:{T.INK};">'
+            f'<div style="{cell}font-size:{f(1.12)};line-height:1.5;color:{T.INK};">'
             f'{escape(str(pl.get("seen") or ""))}</div>'
             f'<div style="{cell}gap:.4cqw;">'
-            f'<div style="font-size:1.35cqw;font-weight:800;line-height:1.4;color:{col};">{frm}</div>'
-            f'<div style="font-size:1.0cqw;line-height:1.45;color:{T.INK_SUB};">'
+            f'<div style="font-size:{f(1.35)};font-weight:800;line-height:1.4;color:{col};">{frm}</div>'
+            f'<div style="font-size:{f(1.0)};line-height:1.45;color:{T.INK_SUB};">'
             f'{escape(str(pl.get("change") or ""))}</div></div>'
-            f'<div style="{cell}font-size:1.15cqw;font-weight:800;line-height:1.5;color:{T.NAVY};">'
+            f'<div style="{cell}font-size:{f(1.15)};font-weight:800;line-height:1.5;color:{T.NAVY};">'
             f'{escape(str(pl.get("question") or ""))}</div>'
             '</div>'
         )

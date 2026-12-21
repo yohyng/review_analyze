@@ -321,3 +321,60 @@ def test_gemini_calls_and_429s_are_counted(monkeypatch):
     llm._post({"contents": []}, "k", 5)
     assert "gemini" in seen and "gemini_429" in seen
     assert any(x.startswith("gemini@") for x in seen)
+
+
+def test_broken_json_split_is_bounded(monkeypatch):
+    """崩れ続けても 40→20→10→5 で止める（本番で「10件を分けて訳し直し」のまま数分止まった）。"""
+    from src import translate
+    calls = []
+
+    def fake(chunk, key):
+        calls.append(len(chunk))
+        return {}, "JSONの解析に失敗しました"
+
+    monkeypatch.setattr(translate, "_translate_batch", fake)
+    got, err = translate._translate_with_retry([(i, "x") for i in range(40)], "k")
+    assert got == {} and "JSON" in err
+    assert len(calls) == 1 + 2 + 4 + 8 and min(calls) == 5
+
+
+def test_deadline_defers_instead_of_waiting(monkeypatch):
+    """時間切れなら呼ばずに後回し（TIMEUP）。分析は止めない。"""
+    import time
+    from src import translate
+    monkeypatch.setattr(translate, "_translate_batch",
+                        lambda c, k: (_ for _ in ()).throw(AssertionError("呼ばない")))
+    got, err = translate._translate_with_retry([(1, "x")], "k",
+                                               deadline=time.monotonic() - 1)
+    assert got == {} and err == translate.TIMEUP
+
+
+def test_run_counts_deferred(monkeypatch, tmp_path):
+    from src import db, translate
+    conn = db.get_conn(str(tmp_path / "t.db"))
+    db.init_db(conn)
+    conn.execute("INSERT INTO facility(name) VALUES ('A')")
+    fid = conn.execute("SELECT id FROM facility").fetchone()[0]
+    for i in range(5):
+        conn.execute("INSERT INTO review(facility_id, rating, text) VALUES (?, 5, ?)",
+                     (fid, f"Great place number {i}"))
+    conn.commit()
+    monkeypatch.setattr(translate, "_translate_batch",
+                        lambda c, k: (_ for _ in ()).throw(AssertionError("呼ばない")))
+    res = translate.run(conn, "k", facility_name=["A"], budget_s=1e-9)
+    assert res.deferred == 5 and res.failed == 0 and not res.error
+
+
+def test_batch_input_is_json_and_uses_schema(monkeypatch):
+    from src import llm, translate
+    seen = {}
+
+    def fake(prompt, key, **kw):
+        seen.update(kw, prompt=prompt)
+        return {"translations": [{"id": 1, "ja": "訳"}]}, ""
+
+    monkeypatch.setattr(llm, "call_json", fake)
+    got, err = translate._translate_batch([(1, 'He said "it\'s great"')], "k")
+    assert got == {1: "訳"}
+    assert '{"id": 1, "text": "He said \\"it\'s great\\""}' in seen["prompt"]
+    assert seen["schema"] == translate.SCHEMA and seen["grow_on_max"] is False

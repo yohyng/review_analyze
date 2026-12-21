@@ -273,7 +273,8 @@ def _kz_pull(conn, key: str, query: str) -> bool:
                 with st.spinner(f"「{query}」の口コミを分析用に下ごしらえしています"
                                 "（言語判定・和訳・スコア）…"):
                     _pre = precompute.run(conn, names=[query],
-                                          api_key=llm.get_api_key(), log=lambda *_a: None)
+                                          api_key=llm.get_api_key(), log=lambda *_a: None,
+                                          translate_budget_s=90)
                 if _pre.translate_error:
                     st.warning(f"和訳で一部失敗しました（{_pre.translate_failed} 件・"
                                f"分析時にやり直します）：{_pre.translate_error}")
@@ -1184,6 +1185,15 @@ def _mark(prog: dict, phase: str | None) -> None:
         prog.setdefault("timings", []).append((prev, round(now - started, 1)))
     prog["phase"] = phase
     prog["phase_started"] = now
+    # 工程ごとのメモリをログに残す（サーバが落ちたとき、直前の工程と値が分かる）
+    try:
+        from src import sysinfo  # noqa: PLC0415
+        mb = sysinfo.rss_mb()
+        prog["mem_mb"] = mb
+        print(f"[analysis] {prog.get('_target', '')} | {phase or '完了'}"
+              + (f" | mem {mb:,.0f}MB" if mb else ""), flush=True)
+    except Exception:
+        pass
     # 生成AIの呼び出しを数える（カードの「7/12」とバーの進み具合に使う）
     if phase and phase.startswith("生成AI："):
         prog["ai_done"] = int(prog.get("ai_done", 0)) + 1
@@ -1324,14 +1334,20 @@ def _analysis_worker(prog: dict) -> None:
                     frac=0.3 + 0.7 * (i / n if n else 0.0)),
                 # 待っている理由（上限の待ち・崩れた返答の訳し直し）を出す。
                 # 出さないと、件数が増えないまま数分黙り、止まって見えた。
-                status_cb=lambda msg: prog.update(detail=f"和訳：{msg}"))
+                status_cb=lambda msg: prog.update(detail=f"和訳：{msg}"),
+                # 和訳で分析全体を止めない。時間を過ぎた分は後回し（次の分析で続きから）
+                budget_s=_tr.ANALYSIS_BUDGET_S)
             if _trres.translated:
                 prog["detail"] = f"{_trres.translated} 件を和訳しました"
             ss_out["an_translate"] = {
                 "needed": _trres.needed, "translated": _trres.translated,
-                "failed": _trres.failed, "error": _trres.error}
+                "failed": _trres.failed, "deferred": _trres.deferred,
+                "error": _trres.error}
             if _trres.error or _trres.failed:
                 _warn(prog, f"和訳（{_trres.failed} 件失敗・原文のまま分析）", _trres.error)
+            if _trres.deferred:
+                _warn(prog, f"和訳（{_trres.deferred:,} 件は時間切れで後回し・原文のまま分析）",
+                      f"{_tr.ANALYSIS_BUDGET_S} 秒で切り上げました。もう一度分析すると続きから訳します。")
             # 和訳で本文が変わった施設の保存済みスコアは和訳前のもの。捨てて作り直す
             # （保存の鍵が「施設＋件数」で、和訳しても件数は変わらないため）。
             if _trres.facility_ids:
@@ -1853,6 +1869,8 @@ def render():
                     )
                 st.rerun()   # → ①（完了）／②（エラー）が処理する
 
+            from src import sysinfo as _sysinfo  # noqa: PLC0415
+
             @st.fragment(run_every="1s")
             def _progress_ui():
                 _p = st.session_state.get(_PROG_KEY) or {}
@@ -1880,6 +1898,7 @@ def render():
                         log=_p.get("timings"), phase=_p.get("phase"),
                         warnings=_p.get("warnings"),
                         warn_steps=_p.get("warn_steps"),
+                        mem_mb=_sysinfo.rss_mb(),
                         watch=True,     # 1秒ごとに描き直すのはここだけ
                     ))
 

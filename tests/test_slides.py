@@ -1981,3 +1981,20 @@ def test_icons_follow_the_words_in_the_title():
     assert slides.icon_for("遊びと工作の\n魅力発信") == "camera"     # 発信＝SNS・写真
     assert slides.icon_for("", fallback="flask") == "flask"
     assert all(n in slides._ICONS for n, _ in slides._ICON_RULES)
+
+
+def test_vision_text_shrinks_to_fit():
+    """戦略提案の表：文字が多いと行の下が切れて隣の行に隠れた（2026-12-21）。"""
+    from src import slides
+    short = {"overall": "短いまとめ。", "plans": [
+        {"name": "短い案", "seen": "短い。", "shift": "「いま」から\n「次」へ",
+         "change": "短い。", "question": "短い？"}] * 3}
+    assert slides._vision_fit(short) == (1.45, 1.0)
+    long_ = {"overall": "あ" * 118, "plans": [
+        {"name": "遊びの魅力を高め体験価値を深化させる未来像", "seen": "い" * 60,
+         "shift": "「いまの姿」から\n「遊具や工作の体験をさらに深める場所」へ",
+         "change": "う" * 34, "question": "え" * 36}] * 3}
+    ofs, k = slides._vision_fit(long_)
+    assert ofs < 1.45 and k < 1.0
+    html = slides._vision_v2({"vision_v2": long_})
+    assert f"{1.45 * k:.3f}cqw" in html
